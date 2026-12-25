@@ -138,5 +138,30 @@
       {"id": "attack", "label": "ATTACK", "min": 0.001, "max": 4, "def": 0.001, "unit": "s", "log": true},
       {"id": "decay", "label": "DECAY", "min": 0.03, "max": 10, "def": 0.35, "unit": "s", "log": true}]}
   ],
+  "strip": [
+    {"id": "drive", "label": "DRIVE", "min": 0, "max": 1, "def": 0, "unit": "%"},
+    {"id": "low", "label": "LOW", "min": -15, "max": 15, "def": 0, "unit": "dB"},
+    {"id": "mid", "label": "MID", "min": -15, "max": 15, "def": 0, "unit": "dB"},
+    {"id": "midf", "label": "MID FREQ", "min": 150, "max": 9000, "def": 1000, "unit": "Hz", "log": true},
+    {"id": "high", "label": "HIGH", "min": -15, "max": 15, "def": 0, "unit": "dB"},
+    {"id": "chorus", "label": "CHORUS", "min": 0, "max": 1, "def": 0, "unit": "%"},
+    {"id": "duck", "label": "DUCK", "min": 0, "max": 1, "def": 0, "unit": "%"},
+    {"id": "echo", "label": "DELAY", "min": 0, "max": 1, "def": 0, "unit": "%"},
+    {"id": "room", "label": "REVERB", "min": 0, "max": 1, "def": 0, "unit": "%"}],
+  "master": [
+    {"id": "time", "label": "TIME", "choices": ["1/16", "1/8T", "1/8", "1/8D", "1/4", "1/4D"], "steps": [1, 1.3333333333333333, 2, 3, 4, 6], "min": 0, "max": 5, "def": 3, "group": "DELAY"},
+    {"id": "again", "label": "FEEDBACK", "min": 0, "max": 0.95, "def": 0.45, "unit": "%"},
+    {"id": "etone", "label": "TONE", "min": 500, "max": 16000, "def": 4500, "unit": "Hz", "log": true},
+    {"id": "elevel", "label": "LEVEL", "min": 0, "max": 1, "def": 0.7, "unit": "%"},
+    {"id": "decay", "label": "DECAY", "min": 0.2, "max": 15, "def": 1.8, "unit": "s", "log": true, "group": "REVERB"},
+    {"id": "pre", "label": "PRE-DELAY", "min": 0.001, "max": 0.2, "def": 0.012, "unit": "s", "log": true},
+    {"id": "rtone", "label": "TONE", "min": 800, "max": 16000, "def": 6000, "unit": "Hz", "log": true},
+    {"id": "rlevel", "label": "LEVEL", "min": 0, "max": 1, "def": 0.7, "unit": "%"},
+    {"id": "key", "label": "KEY", "min": 0, "max": 15, "def": 0, "unit": "track", "step": 1, "group": "SIDECHAIN"},
+    {"id": "release", "label": "RELEASE", "min": 0.03, "max": 1, "def": 0.18, "unit": "s", "log": true},
+    {"id": "glue", "label": "COMPRESS", "min": 0, "max": 1, "def": 0, "unit": "%", "group": "MASTER"},
+    {"id": "tape", "label": "TAPE", "min": 0, "max": 1, "def": 0, "unit": "%"},
+    {"id": "wobble", "label": "WOBBLE", "min": 0, "max": 1, "def": 0, "unit": "%"},
+    {"id": "gain", "label": "GAIN", "min": -12, "max": 12, "def": 0, "unit": "dB"}],
   "mod": {"shapes": ["sine", "triangle", "ramp up", "ramp down", "square", "random"], "rates": [{"label": "8 bars", "steps": 128}, {"label": "4 bars", "steps": 64}, {"label": "2 bars", "steps": 32}, {"label": "1 bar", "steps": 16}, {"label": "1/2", "steps": 8}, {"label": "1/4", "steps": 4}, {"label": "1/8", "steps": 2}, {"label": "1/8T", "steps": 1.3333333333333333}, {"label": "1/16", "steps": 1}, {"label": "1/32", "steps": 0.5}, {"label": "0.05 Hz", "hz": 0.05}, {"label": "0.1 Hz", "hz": 0.1}, {"label": "0.2 Hz", "hz": 0.2}, {"label": "0.5 Hz", "hz": 0.5}, {"label": "1 Hz", "hz": 1}, {"label": "2 Hz", "hz": 2}, {"label": "3 Hz", "hz": 3}, {"label": "4 Hz", "hz": 4}, {"label": "5 Hz", "hz": 5}, {"label": "6 Hz", "hz": 6}, {"label": "8 Hz", "hz": 8}, {"label": "12 Hz", "hz": 12}], "attack": {"min": 0.001, "max": 4, "def": 0.001, "unit": "s", "log": true}, "decay": {"min": 0.01, "max": 10, "def": 0.3, "unit": "s", "log": true}}
 }

@@ -11,7 +11,7 @@ const KIT = [
   ["RIM", "RIM", 0, "snare", { tune: 400, body: 0.035, snap: 0.15, decay: 0.03 }, 0.66, 0.72, "...7..7....7....|...7..7...7..7.."],
   ["TOM", "TOM", 0, "kick", { tune: 60, sweep: 9, sweept: 0.06, decay: 0.3, click: 0.05 }, 0.62, 0.32, "................|............8.79", [[28, 48], [30, 45], [31, 41]]],
   ["SHAKER", "SHK", 0, "hat", { metal: 0, decay: 0.07, tone: 5200 }, 0.38, 0.7, "4365436543654365|4365436543654365"],
-  ["ACID", "ACD", 1, "acid", {}, 0.64, 0.5, "8.8X.8.8X.8.88.X|8.8X.8.8X.8X8.88", [[0, 45], [2, 45], [3, 57], [5, 45], [7, 48], [8, 45], [10, 52], [12, 45], [13, 43], [15, 55], [16, 45], [18, 45], [19, 57], [21, 45], [23, 48], [24, 45], [26, 52], [27, 60], [28, 57], [30, 43], [31, 40]]],
+  ["ACID", "ACD", 1, "acid", {}, 0.72, 0.5, "8.8X.8.8X.8.88.X|8.8X.8.8X.8X8.88", [[0, 45], [2, 45], [3, 57], [5, 45], [7, 48], [8, 45], [10, 52], [12, 45], [13, 43], [15, 55], [16, 45], [18, 45], [19, 57], [21, 45], [23, 48], [24, 45], [26, 52], [27, 60], [28, 57], [30, 43], [31, 40]]],
   ["SUB", "SUB", 1, "analog", { sub: 1, wave: 0.2, detune: 0, cutoff: 160, res: 0, env: 6, decay: 0.24 }, 0.78, 0.5, "..8...8...8...8.|..8...8...8...8.", [[2, 33], [6, 33], [10, 33], [14, 36], [18, 33], [22, 33], [26, 31], [30, 28]]],
   ["STAB", "STB", 2, "analog", { detune: 16, cutoff: 700, res: 0.35, env: 30, decay: 0.26 }, 0.7, 0.4, "...8......8.....|...8......8..6..", [[3, 69], [10, 67], [19, 69], [26, 72], [29, 71]]],
   ["ARP", "ARP", 2, "analog", { wave: 1, detune: 4, sub: 0, cutoff: 1500, env: 20, decay: 0.12 }, 0.66, 0.68, "................|7.6.7.6.7.6.7.67", [[16, 81], [18, 76], [20, 72], [22, 76], [24, 81], [26, 76], [28, 74], [30, 71], [31, 74]]],
@@ -21,14 +21,18 @@ const KIT = [
   ["NOISE", "NOI", 3, "sampler", { attack: 0.6, decay: 5 }, 0.72, 0.6, "................|7...............", [], "factory-sweep"],
 ];
 const SOUNDS = { RIM: "Wood Block", STAB: "Dub Chord", ARP: "Harmonic Pluck", LEAD: "Glass Lead", PAD: "Choir Pad" };
-export function demo(engines, mod) {
-  const p = blank(engines), list = presets(engines, mod); p.bpm = 128;
+// The mix: room for the kick at the bottom, the bass and pads ducking under it, space around the rest.
+const MIX = { KICK: { drive: 0.12, low: 2 }, SNARE: { room: 0.35, mid: 2, midf: 2200 }, CLAP: { room: 0.5, low: -8 }, HAT: { low: -15, high: 3 }, "OPEN HAT": { low: -15, high: 3, duck: 0.3, room: 0.2 }, RIM: { low: -6, echo: 0.45, room: 0.4 }, TOM: { room: 0.45 }, SHAKER: { low: -15, room: 0.2 },
+  ACID: { drive: 0.35, low: -2, high: 3, echo: 0.3, duck: 0.35 }, SUB: { duck: 0.75, high: -15, drive: 0.15 }, STAB: { low: -8, duck: 0.4, echo: 0.55, room: 0.45, chorus: 0.5 }, ARP: { low: -10, echo: 0.6, room: 0.5, duck: 0.25 }, LEAD: { low: -8, high: 3, echo: 0.55, room: 0.55 }, PAD: { low: -10, chorus: 0.7, room: 0.7, duck: 0.7 }, VOICE: { low: -10, echo: 0.65, room: 0.6 }, NOISE: { room: 0.5, duck: 0.6 } };
+export function demo(engines, mod, fx) {
+  const p = blank(engines, fx), list = presets(engines, mod); p.bpm = 128;
   KIT.forEach(([name, short, fam, engine, ch, level, pan, st, notes = [], sample = null], k) => {
     const e = engines.find((x) => x.id === engine), at = new Map(notes);
     p.pats[0].steps[k] = [...bars(st).map((v, s) => (v === null ? null : { v, n: [at.get(s) ?? e.note].flat() })), ...Array(MAX_STEPS - 32).fill(null)];
-    Object.assign(p.tracks[k], { name, short, fam, engine, p: { ...defaults(e), ...ch }, level, pan, sample });
+    Object.assign(p.tracks[k], { name, short, fam, engine, p: { ...defaults(e), ...ch }, level, pan, sample }); Object.assign(p.tracks[k].fx, MIX[name]);
     const x = list.find((q) => q.name === SOUNDS[name]); if (x) Object.assign(p.tracks[k], { engine: x.engine, p: { ...x.p }, m: structuredClone(x.m), trim: x.trim, pre: x.name });
   });
+  Object.assign(p.master, { again: 0.42, etone: 3800, decay: 2.2, rtone: 5500, release: 0.16, glue: 0.35, tape: 0.3, gain: 4 });
   // What a step can do, in the first pattern: ratchets, chance, a slide, a lock, an arpeggio, a track of 12 steps.
   const at = (name) => KIT.findIndex((x) => x[0] === name), S = (name, s, more) => Object.assign(p.pats[0].steps[at(name)][s], more), A = p.pats[0];
   S("HAT", 15, { r: 3 }); S("HAT", 31, { r: 4 }); S("RIM", 22, { ch: 50 }); S("SNARE", 15, { when: "2:2" }); S("SNARE", 29, { m: 12 });

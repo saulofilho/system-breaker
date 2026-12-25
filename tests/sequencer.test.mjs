@@ -3,9 +3,9 @@ import test from "node:test"; import assert from "node:assert/strict"; import { 
 const mod = new WebAssembly.Module(readFileSync(new URL("../docs/wasm/breaker.wasm", import.meta.url))), N = 128, LEN = 6000;   // 120 BPM at 48 kHz: 6000 samples a step
 function rig(track = 0) {
   const x = new WebAssembly.Instance(mod, {}).exports; x._initialize?.(); x.sb_init(48000); x.sb_tempo(120); x.sb_engine(track, 6);
-  new Float32Array(x.memory.buffer, x.sb_sample_begin(track), 400).fill(1); x.sb_sample_end(track, 400, 48000); x.sb_param(track, 5, 4); let clock = 0, burst = null;
+  new Float32Array(x.memory.buffer, x.sb_sample_begin(track), 400).fill(1); x.sb_sample_end(track, 400, 48000); x.sb_param(track, 5, 4); let clock = 0, burst = null, late = x.sb_latency();   // the limiter looks ahead, so everything leaves this much later
   const step = (s, o = {}) => { const n = o.n ?? [60]; x.sb_step(o.pat ?? 0, o.k ?? track, s, n.length, n[0], n[1] ?? 0, n[2] ?? 0, n[3] ?? 0, o.v ?? 0.8, o.tie ?? 0, o.chance ?? 100, o.cond ?? 0, o.ratchet ?? 1, o.micro ?? 0); };
-  const run = (samples) => { const o = []; for (let end = clock + samples; clock < end; clock += N) { x.sb_process(N); const l = new Float32Array(x.memory.buffer, x.sb_left(), N); for (let i = 0; i < N; i++) { if (l[i] !== 0) { if (burst === null) burst = { t: clock + i - 1, n: 0 }; burst.n++; } else if (burst) { o.push([burst.t, Math.round(60 - 12 * Math.log2((burst.n + 1) / 400))]); burst = null; } } } return o; };
+  const run = (samples) => { const o = []; if (late) { x.sb_process(late); late = 0; } for (let end = clock + samples; clock < end; clock += N) { x.sb_process(N); const l = new Float32Array(x.memory.buffer, x.sb_left(), N); for (let i = 0; i < N; i++) { if (l[i] !== 0) { if (burst === null) burst = { t: clock + i - 1, n: 0 }; burst.n++; } else if (burst) { o.push([burst.t, Math.round(60 - 12 * Math.log2((burst.n + 1) / 400))]); burst = null; } } } return o; };
   return { x, step, run, times: (s) => run(s).map((h) => h[0]) };
 }
 const at = (...steps) => steps.map((s) => Math.floor(s * LEN + 0.5));
@@ -29,8 +29,8 @@ test("a new pattern waits for the bar and begins at its first step", () => {
 });
 test("a pattern chosen while stopped plays at once", () => { const r = rig(); r.step(1, { pat: 3 }); r.x.sb_pattern(3); r.x.sb_play(); assert.deepEqual(r.times(LEN * 4), at(1)); });
 test("a tempo change keeps ratchets and moved steps in place", () => {
-  const r = rig(); r.step(1, { ratchet: 4 }); r.step(3, { micro: 0.5 }); r.x.sb_play(); const a = r.times(70 * N); r.x.sb_tempo(60);        // at 8960, place 1.49333
-  const want = (p) => Math.floor(8960 + (p - 8960 / LEN) * LEN * 2 + 0.5); assert.deepEqual([...a, ...r.times(LEN * 8)], [...at(1, 1.25), want(1.5), want(1.75), want(3.5)]);
+  const r = rig(); r.step(1, { ratchet: 4 }); r.step(3, { micro: 0.5 }); r.x.sb_play(); const a = r.times(69 * N); r.x.sb_tempo(60);        // the core is ahead of the speakers by the latency
+  const c = 69 * N + r.x.sb_latency(), want = (p) => Math.floor(c + (p - c / LEN) * LEN * 2 + 0.5); assert.deepEqual([...a, ...r.times(LEN * 8)], [...at(1, 1.25), want(1.5), want(1.75), want(3.5)]);
 });
 test("a lock changes one step and no other", () => { const r = rig(); for (const s of [0, 2, 4]) r.step(s); r.x.sb_lock(0, 0, 2, 2, 12); r.x.sb_play(); assert.deepEqual(r.run(LEN * 6).map((h) => h[1]), [60, 72, 60]); });
 

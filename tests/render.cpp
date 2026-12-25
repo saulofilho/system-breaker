@@ -27,6 +27,8 @@ int main(int argc, char** argv) {
         else if (op[0] == 'w' && get(8)) g.setLfo(int(a[0]), int(a[1]), int(a[2]), a[3] != 0, float(a[4]), a[5] != 0, int(a[6]), float(a[7]));
         else if (op[0] == 'v' && get(6)) g.setEnv(int(a[0]), int(a[1]), float(a[2]), float(a[3]), int(a[4]), float(a[5]));
         else if (op[0] == 'x' && get(2)) g.setTrim(int(a[0]), float(a[1]));
+        else if (op[0] == 'k' && get(3)) g.setStrip(int(a[0]), int(a[1]), float(a[2]));
+        else if (op[0] == 'z' && get(2)) g.setMaster(int(a[0]), float(a[1]));
         else if (op[0] == 'c' && get(1)) g.setPattern(int(a[0]));
         else if (op[0] == 'f' && get(1)) g.setFill(a[0] != 0);
         else if (op[0] == 'q' && get(1)) g.setSeed(uint32_t(a[0]));

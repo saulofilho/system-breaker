@@ -1,6 +1,6 @@
 // One list of commands, played by the native build (render.cpp) and by the WASM build (core.test.mjs).
 import { readFileSync, writeFileSync } from "node:fs";
-const { engines } = JSON.parse(readFileSync(new URL("../docs/js/params.json", import.meta.url)));
+const { engines, strip, master } = JSON.parse(readFileSync(new URL("../docs/js/params.json", import.meta.url)));
 export function script() {
   let seed = 11; const R = () => (seed = (seed * 48271) % 2147483647) / 2147483647, o = [];
   o.push("a 14 30000 44100", "a 15 9000 22050");                            // two samples
@@ -24,6 +24,9 @@ export function script() {
     else o.push(`e ${k} ${Math.floor(R() * engines.length)}`);
     o.push(`b ${1 + Math.floor(R() * 60)}`);
   }
-  o.push("stop", "b 200"); return o;
+  const any = (p) => (R() < 0.2 ? p.min : p.min + R() * (p.max - p.min)).toFixed(4);           // the mixer: every knob, on everything
+  for (let k = 0; k < 16; k++) strip.forEach((p, i) => R() < 0.6 && o.push(`k ${k} ${i} ${any(p)}`)); master.forEach((p, i) => o.push(`z ${i} ${any(p)}`)); o.push("b 700");
+  for (let i = 0; i < 120; i++) { const j = Math.floor(R() * master.length), h = Math.floor(R() * strip.length); o.push(R() < 0.3 ? `z ${j} ${any(master[j])}` : `k ${Math.floor(R() * 16)} ${h} ${any(strip[h])}`, `b ${1 + Math.floor(R() * 30)}`); if (i % 30 === 0) o.push(`t ${(60 + R() * 120).toFixed(2)}`); }
+  o.push("stop", "b 1500"); return o;
 }
 if (process.argv[2]) writeFileSync(process.argv[2], script().join("\n") + "\n");

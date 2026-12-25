@@ -8,6 +8,9 @@ float gPool[kTracks][kSampleMax];
 void Studio::init(float sampleRate) {
     sr_ = sampleRate; buildTables();
     smooth_ = 1.f - pow2(-1.f / (.004f * sr_));  // mixer moves settle in a few ms
+    for (int k = 0; k < kTracks; ++k) { strips_[k].init(sr_); for (int i = 0; i < strip::count; ++i) setStrip(k, i, kStripInfo[i].def); strips_[k].settle(); }
+    echo_.init(sr_); room_.init(sr_); master_.init(sr_); duck_ = duckPeak_ = 0;
+    for (int i = 0; i < master::count; ++i) setMaster(i, kMasterInfo[i].def);
     for (int k = 0; k < kTracks; ++k) { tracks_[k] = Track{}; tracks_[k].sample = gPool[k]; setEngine(k, 0); }
     for (Voice& v : voices_) v = Voice{};
     for (int p = 0; p < kPatterns; ++p) clearPattern(p);
@@ -43,6 +46,18 @@ void Studio::setEnv(int k, int i, float attack, float decay, int target, float a
     e.target = target < 0 || target > kVolume ? int(kNone) : target; e.amount = clampf(amount, -1.f, 1.f);
     Track& t = tracks_[k]; t.moving = t.lfo[0].target >= 0 || t.lfo[1].target >= 0 || t.env[0].target >= 0 || t.env[1].target >= 0;
 }
+void Studio::setStrip(int k, int i, float x) {
+    if (k < 0 || k >= kTracks || i < 0 || i >= strip::count || !(x == x)) return;
+    strips_[k].to[i] = clampf(x, kStripInfo[i].min, kStripInfo[i].max); strips_[k].moving = true;
+}
+void Studio::setMaster(int i, float x) {
+    if (i < 0 || i >= master::count || !(x == x)) return;
+    mp_[i] = clampf(x, kMasterInfo[i].min, kMasterInfo[i].max);
+    if (i <= master::elevel) setEcho();
+    else if (i <= master::rlevel) room_.set(mp_[master::decay], mp_[master::pre], mp_[master::rtone], mp_[master::rlevel]);
+    else if (i >= master::glue) master_.set(mp_[master::glue], mp_[master::tape], mp_[master::wobble], mp_[master::gain]);
+}
+void Studio::setEcho() { echo_.set(kEchoSteps[int(mp_[master::time] + .5f)] * float(stepLen_), mp_[master::again], mp_[master::etone], mp_[master::elevel]); }
 void Studio::setTrim(int k, float g) { if (k >= 0 && k < kTracks && g == g) tracks_[k].trim = clampf(g, .05f, 8.f); }
 void Studio::setMix(int k, float level, float pan, bool mute, bool solo) {
     if (k < 0 || k >= kTracks) return;
@@ -89,6 +104,7 @@ void Studio::setTempo(float bpm) {
     bpm_ = clampf(bpm, 40.f, 240.f);
     if (playing_ && clock_ > 0) { pos0_ += (double(clock_) - clock0_) / stepLen_; clock0_ = double(clock_); }  // count from here on
     stepLen_ = double(sr_) * 60.0 / double(bpm_) / 4.0;
+    setEcho();
 }
 void Studio::play() {
     clock_ = next_ = start_ = 0; clock0_ = pos0_ = 0; queued_ = 0; playing_ = true;
@@ -429,6 +445,7 @@ void Studio::voice(Voice& v, float* out, int n, int at) {
     if (done) v.on = false;
 }
 
+float Studio::duckDown() const { return pow2(-2.5f / (mp_[master::release] * sr_)); }
 void Studio::segment(float* l, float* r, int n) {
     bool used[kTracks] = {}, solo = false;
     for (const Track& t : tracks_) solo = solo || t.solo;
@@ -437,25 +454,50 @@ void Studio::segment(float* l, float* r, int n) {
         if (!used[v.track]) { used[v.track] = true; for (int i = 0; i < n; ++i) bus_[v.track][i] = 0.f; }
         render(v, bus_[v.track], n);
     }
-    for (int i = 0; i < n; ++i) l[i] = r[i] = 0.f;
-    for (int k = 0; k < kTracks; ++k) {
-        Track& t = tracks_[k];
+    for (int i = 0; i < n; ++i) l[i] = r[i] = el_[i] = rl_[i] = rr_[i] = 0.f;
+    const int key = int(mp_[master::key] + .5f);
+    bool echo = false, room = false;
+    for (int j = 0; j < kTracks; ++j) {                       // the key track goes first: the others duck under it
+        const int k = j == 0 ? key : (j <= key ? j - 1 : j);
+        Track& t = tracks_[k]; Strip& s = strips_[k];
         for (Lfo& y : t.lfo) if (y.target >= 0) y.phase += double(n) * (y.sync ? 1.0 / (double(y.rate) * stepLen_) : double(y.rate) / double(sr_));
         const bool open = !t.mute && (!solo || t.solo);
         const float g = open ? t.level * t.level * 1.4142f : 0.f;
         const float gl = g * sin1(.25f + t.pan * .25f), gr = g * sin1(t.pan * .25f);  // equal power
-        if (!used[k]) { t.gl = gl; t.gr = gr; continue; }
+        if (used[k]) t.tail = int(sr_ * .3f);
+        else if (t.tail > 0 && s.busy()) { t.tail -= n; for (int i = 0; i < n; ++i) bus_[k][i] = 0.f; if (t.tail <= 0) s.clear(); }
+        else {
+            t.gl = gl; t.gr = gr; t.tail = 0; s.settle();
+            if (j == 0) for (int i = 0; i < n; ++i) { duck_ *= duckDown(); duckBuf_[i] = duck_; }
+            continue;
+        }
+        const float *a = bus_[k], *b = bus_[k];
+        const float was[3] = {s.now[strip::duck], s.now[strip::echo], s.now[strip::room]};
+        s.run(bus_[k], sl_, sr2_, n, a, b);
+        const float d[3] = {(s.now[strip::duck] - was[0]) / float(n), (s.now[strip::echo] - was[1]) / float(n), (s.now[strip::room] - was[2]) / float(n)};
+        if (j == 0) {                                         // how loud the key is, before its fader, so it works muted too
+            const float down = duckDown(), up = 1.f - pow2(-1.f / (.0007f * sr_));
+            for (int i = 0; i < n; ++i) {
+                const float x = clampf((absf(a[i]) > absf(b[i]) ? absf(a[i]) : absf(b[i])) * 3.f, 0.f, 1.f);
+                if (x > duck_) duck_ += (x - duck_) * up; else duck_ *= down;
+                duckBuf_[i] = duck_; if (duck_ > duckPeak_) duckPeak_ = duck_;
+            }
+        }
+        const bool e = was[1] > 0.f || s.now[strip::echo] > 0.f, m = was[2] > 0.f || s.now[strip::room] > 0.f, u = j != 0 && (was[0] > 0.f || s.now[strip::duck] > 0.f);
+        echo = echo || e; room = room || m;
         for (int i = 0; i < n; ++i) {
             t.gl += (gl - t.gl) * smooth_; t.gr += (gr - t.gr) * smooth_;
-            const float a = bus_[k][i] * t.gl, b = bus_[k][i] * t.gr;
-            l[i] += a; r[i] += b;
-            const float m = absf(a) > absf(b) ? absf(a) : absf(b);
-            if (m > t.peak) t.peak = m;
+            const float z = u ? 1.f - (was[0] + d[0] * float(i)) * duckBuf_[i] : 1.f, x = a[i] * t.gl * z, y = b[i] * t.gr * z;
+            l[i] += x; r[i] += y;
+            if (e) { const float q = was[1] + d[1] * float(i); el_[i] += (x + y) * q * q * .7071f; }
+            if (m) { const float q = was[2] + d[2] * float(i); rl_[i] += x * q * q; rr_[i] += y * q * q; }
+            const float p = absf(x) > absf(y) ? absf(x) : absf(y);
+            if (p > t.peak) t.peak = p;
         }
     }
-    // Safety only (the real limiter is phase 4): straight up to 0.8, then bends towards 1.
-    auto guard = [](float x) { const float m = absf(x); if (m <= .8f) return x; const float y = .8f + .2f * softClip((m - .8f) * 5.f); return x < 0.f ? -y : y; };
-    for (int i = 0; i < n; ++i) { l[i] = guard(l[i] * .56f); r[i] = guard(r[i] * .56f); }
+    echo_.run(el_, l, r, n, echo);
+    room_.run(rl_, rr_, l, r, n, room);
+    master_.run(l, r, n);
 }
 
 void Studio::process(float* l, float* r, int n) {

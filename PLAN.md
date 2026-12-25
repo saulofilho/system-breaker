@@ -52,7 +52,7 @@ look, a block of flats, is kept in `docs/moodboard/tower/` for reference.
 | Drum engines | kick, snare, hat, clap, percussion (6 oscillators and noise) |
 | Synth engines | analog, acid, FM (4 operators), wavetable, harmonic, modal, supersaw, keys, string ensemble, chip |
 | Sample engines | sampler (one-shot, loop, slices), granular |
-| Per track | filter, drive, 3-band EQ, chorus, 2 LFOs, 2 envelopes, arpeggiator, sends |
+| Per track | drive, 3-band EQ, chorus, 2 LFOs, 2 envelopes, arpeggiator, sends |
 | Master | reverb, delay, compressor with sidechain, tape, limiter |
 | Editing | piano roll with scales, multi-select, copy and paste, unlimited undo within a memory cap |
 | GENERATE | 10 styles, seed shown, lock tracks, mutate, compare A/B, "write a song" |
@@ -91,8 +91,7 @@ project store, undo       <--  mixer, effects                   analysis: hits, 
 
 The original stays as it is. Phase 1 took the ladder, the state-variable filter, the parameter generator, the WASM
 build without a runtime and the native against WASM test, rewritten without libm so both builds match bit by bit.
-Phase 3 wrote its ten engines new, without libm. To come, in their phases: inserts, reverb and delay, mixer, sidechain,
-song.
+Phase 3 wrote its ten engines new, without libm. Phase 4 wrote its effects new as well.
 
 ### Does it fit in the CPU? Measured before phase 1
 
@@ -131,7 +130,10 @@ Each phase ends usable, with tests green and the README updated.
    40 % (`tools/load.mjs`, M2 Pro, in Node). Presets sit within 1 dB of each other, except those with
    sharp peaks (mostly drums and plucks), which a peak limit holds lower (`tests/presets.test.mjs`). Not yet judged by ear.*
 4. **The mixer.** EQ, drive, chorus, sends, sidechain, tape, limiter, meters.
-   *Done when:* the limiter holds -1 dBFS on every demo.
+   *Done when:* the limiter holds -1 dBFS on every demo. *Done 2026-12-25: it holds -1 dBFS (sample peaks) on the demo
+   and with every knob at random at 44.1, 48, 96 and 192 kHz (`tests/effects.test.mjs`). It looks 2 ms ahead, so all sound
+   leaves 95 samples later. Every effect on 16 tracks takes about 2 % more of the audio time (`tools/mixload.mjs`, M2 Pro). Not yet
+   judged by ear. A filter per track was left out: the engines that need one have their own.*
 5. **GENERATE.** Ten styles as rules plus a seed: house, techno, hypnotic, acid, minimal, electro, breaks, trance, chip,
    dub. Mutate, lock, compare, write a song. Same seed, same music, for ever.
    *Done when:* 1,000 seeds per style pass the checks (kick where the style wants it, notes in key, no silent track, no

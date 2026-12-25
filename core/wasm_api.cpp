@@ -8,6 +8,10 @@ API void sb_param(int k, int i, float v) { g.setParam(k, i, v); }
 API void sb_lfo(int k, int i, int shape, int sync, float rate, int retrig, int target, float amount) { g.setLfo(k, i, shape, sync != 0, rate, retrig != 0, target, amount); }
 API void sb_env(int k, int i, float attack, float decay, int target, float amount) { g.setEnv(k, i, attack, decay, target, amount); }
 API void sb_trim(int k, float gain) { g.setTrim(k, gain); }
+API void sb_strip(int k, int i, float v) { g.setStrip(k, i, v); }
+API void sb_master(int i, float v) { g.setMaster(i, v); }
+API int sb_latency() { return sb::Studio::latency(); }
+API float sb_down(int i) { return g.takeDown(i); }
 API void sb_mix(int k, float level, float pan, int mute, int solo) { g.setMix(k, level, pan, mute != 0, solo != 0); }
 API void sb_step(int p, int k, int s, int count, int a, int b, int c, int d, float vel, int tie, int chance, int cond, int ratchet, float micro) {
     sb::Step x; auto u = [](int v) { return uint8_t(v < 0 ? 0 : (v > 255 ? 255 : v)); };

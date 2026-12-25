@@ -1,8 +1,10 @@
-// SYSTEM BREAKER core: 16 tracks, 32 voices, 64 patterns, a step sequencer counted in samples, a mixer.
+// SYSTEM BREAKER core: 16 tracks, 32 voices, 64 patterns, a step sequencer counted in samples, a mixer with effects.
 // No allocation: everything here is fixed size. One thread calls everything.
 #pragma once
 #include "maths.h"
 #include "params.gen.h"
+#include "filters.h"
+#include "effects.h"
 namespace sb {
 constexpr int kTracks = 16, kMaxSteps = 128, kBlock = 128, kPatterns = 64, kNotes = 4, kLocks = 4, kBar = 16;
 constexpr int kVoices = 32, kSlots = 40;  // 8 spare slots let a stolen voice fade out
@@ -27,23 +29,6 @@ struct Event {                             // something due at a place in the mu
     Locks locks;
 };
 
-struct Svf {  // state-variable filter, TPT form (Zavalishin / Simper)
-    float a1 = 0, a2 = 0, a3 = 0, k = 2, s1 = 0, s2 = 0, bp = 0, lp = 0;
-    void set(float fc, float q, float sr) { const float g = tanPi(clampf(fc / sr, .0002f, .45f)); k = 1.f / q; a1 = 1.f / (1.f + g * (g + k)); a2 = g * a1; a3 = g * a2; }
-    void tick(float x) { const float v3 = x - s2; bp = a1 * s1 + a2 * v3; lp = s2 + a2 * s1 + a3 * v3; s1 = 2.f * bp - s1; s2 = 2.f * lp - s2; }
-    float hp(float x) const { return x - k * bp - lp; }
-};
-struct Ladder {  // 4 one-pole TPT stages, zero-delay feedback, soft-clipped input (after ACID ENGINEER's)
-    float G = 0, b = 1, k = 0, s[4] = {};
-    void set(float fc, float res, float sr) { const float g = tanPi(clampf(fc / sr, .0002f, .45f)); G = g / (1.f + g); b = 1.f / (1.f + g); k = 3.9f * res; }
-    float tick(float x) {
-        const float S = b * (G * (G * (G * s[0] + s[1]) + s[2]) + s[3]), G4 = G * G * G * G;
-        float y = softClip((x - k * S) / (1.f + k * G4));
-        for (float& z : s) { const float v = (y - z) * G; y = v + z; z = y + v; }
-        return y;
-    }
-};
-
 enum Target : int { kNone = -1, kPitch = kParams, kVolume };  // 0 to 7: a knob of the engine
 struct Lfo { int shape = 0, target = kNone; bool sync = false, retrig = false; float rate = 1.f, amount = 0; double phase = 0; };  // rate: steps a cycle, or Hz
 struct Env { int target = kNone; float attack = .001f, decay = .3f, amount = 0; };
@@ -55,6 +40,7 @@ struct Track {
     float level = .8f, pan = .5f, trim = 1.f;
     bool mute = false, solo = false;
     float gl = 0, gr = 0, peak = 0;  // smoothed gains; peak since the last read
+    int tail = 0;                    // samples the effects go on after the last voice
     uint32_t hit = 0;                // voices of the last hit carry this number
     int arp = 0, octaves = 1; float arpEvery = 1.f;
     int heldCount = 0; uint8_t held[kNotes] = {}; int64_t heldAt = 0;  // the chord the arpeggiator is on
@@ -88,6 +74,8 @@ public:
     void setLfo(int track, int i, int shape, bool sync, float rate, bool retrig, int target, float amount);
     void setEnv(int track, int i, float attack, float decay, int target, float amount);
     void setTrim(int track, float gain);              // evens out presets
+    void setStrip(int track, int index, float value); // drive, EQ, chorus, duck, sends
+    void setMaster(int index, float value);           // delay, reverb, sidechain, compressor, tape, gain
     void setMix(int track, float level, float pan, bool mute, bool solo);
     void setStep(int pattern, int track, int step, const Step& s);
     void addLock(int pattern, int track, int step, int index, float value);
@@ -110,9 +98,14 @@ public:
     uint32_t stepCount() const { return fired_; }
     int activeVoices() const;
     float takePeak(int track) { const float p = tracks_[track].peak; tracks_[track].peak = 0; return p; }
+    float takeDown(int i) { return i == 0 ? master_.takeGlue() : i == 1 ? master_.takeLimit() : takeDuck(); }  // lowest gain since the last read
+    static constexpr int latency() { return Master::kAhead - 1; }  // samples the limiter looks ahead
     int stepOffset() const { return stepOffset_; }    // sample in the last block where a step began, or -1
 
 private:
+    float takeDuck() { const float d = 1.f - duckPeak_; duckPeak_ = 0; return d; }
+    void setEcho();
+    float duckDown() const;
     void plan(int64_t n);
     void push(const Event& e);
     void fire(const Event& e);
@@ -131,6 +124,9 @@ private:
     Track tracks_[kTracks];
     Voice voices_[kSlots];
     float bus_[kTracks][kBlock] = {};
+    Strip strips_[kTracks]; Echo echo_; Room room_; Master master_;
+    float mp_[master::count] = {};
+    float duck_ = 0, duckPeak_ = 0, duckBuf_[kBlock] = {}, sl_[kBlock] = {}, sr2_[kBlock] = {}, el_[kBlock] = {}, rl_[kBlock] = {}, rr_[kBlock] = {};
     Step steps_[kPatterns][kTracks][kMaxSteps];
     uint8_t length_[kPatterns][kTracks];
     Event queue_[512]; int queued_ = 0;               // sorted by place

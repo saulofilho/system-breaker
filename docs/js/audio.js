@@ -3,7 +3,7 @@ import { WHEN, ARP } from "./project.js";
 const cond = (w) => { const i = WHEN.indexOf(w ?? "always"); if (i < 3) return Math.max(0, i); const [a, b] = w.split(":"); return +b * 8 + +a; };
 const here = (p) => new URL(p, import.meta.url);
 export class Audio {
-  constructor(engines, bytes, mod) { this.mod = mod; this.engines = engines; this.bytes = bytes; this.ctx = null; this.node = null; this.playing = false; this.tele = null; this.queue = []; this.peaks = new Float32Array(16); this.load = 0; this.pv = null; this.pvSample = null; }
+  constructor(engines, bytes, mod, fx) { this.fx = fx; this.mod = mod; this.engines = engines; this.bytes = bytes; this.ctx = null; this.node = null; this.playing = false; this.tele = null; this.queue = []; this.peaks = new Float32Array(16); this.load = 0; this.out = [0, 0]; this.down = [1, 1, 1]; this.pv = null; this.pvSample = null; }
   /** Needs a click or key press. `send` posts the whole project once the core exists. */
   async start(full) {
     this.starting ??= (async () => {
@@ -14,7 +14,7 @@ export class Audio {
     })().catch((e) => { this.starting = null; throw e; });
     await this.starting; if (this.ctx.state !== "running") await this.ctx.resume();
   }
-  receive(m) { this.tele = m; this.queue.push(...m.steps); m.peaks.forEach((p, k) => (this.peaks[k] = Math.max(this.peaks[k], p))); this.load += (m.load - this.load) * 0.1; }
+  receive(m) { this.tele = m; m.out.forEach((p, i) => (this.out[i] = Math.max(this.out[i], p))); m.down.forEach((d, i) => (this.down[i] = Math.min(this.down[i], d))); this.queue.push(...m.steps); m.peaks.forEach((p, k) => (this.peaks[k] = Math.max(this.peaks[k], p))); this.load += (m.load - this.load) * 0.1; }
   send(...cmds) { this.node?.port.postMessage(cmds); }
   sample(k, s) { this.node?.port.postMessage({ sample: s ? { k, data: s.data, rate: s.rate } : { k, data: new Float32Array(0), rate: 48000 } }); }
   play() { this.queue = []; this.playing = true; this.send(["seed", (Math.random() * 2 ** 32) >>> 0], ["play"]); }
@@ -26,6 +26,8 @@ export class Audio {
     const e = this.engines.find((x) => x.id === t.engine), to = (id) => (id === "pitch" ? 8 : id === "volume" ? 9 : e.params.findIndex((p) => p.id === id));
     return [...t.m.lfo.map((l, i) => { const r = this.mod.rates[l.rate]; return ["lfo", k, i, l.shape, r.steps ? 1 : 0, r.steps ?? r.hz, +l.retrig, to(l.to), l.amt]; }), ...t.m.env.map((v, i) => ["env", k, i, v.a, v.d, to(v.to), v.amt])];
   }
+  stripCmds(t, k) { return this.fx.strip.map((p, i) => ["strip", k, i, t.fx[p.id]]); }
+  masterCmds(P) { return this.fx.master.map((p, i) => ["master", i, P.master[p.id]]); }
   arpCmd(t, k) { return ["arp", k, t.arp, ARP.every[t.every][1], t.oct]; }
   stepCmds(eng, i, k, s, c) {
     if (!c) return [["step", i, k, s, 0, 0, 0, 0, 0, 0, 0, 100, 0, 1, 0]];

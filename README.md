@@ -1,15 +1,17 @@
 # SYSTEM BREAKER
 
 A music studio in text mode, for desktop browsers. 16 tracks, 64 patterns of up to 128 steps, 17 sound
-engines, 150 presets and a mixer on one screen of 160 x 45 characters. The sound comes from a C++ core compiled to WebAssembly. No account, no server, nothing to install.
+engines, 150 presets and a mixer with effects on one screen of 160 x 45 characters. The sound comes from a C++ core compiled to WebAssembly. No account, no server, nothing to install.
 
-This is **phase 3** of [the plan](PLAN.md): all the engines, modulation and presets.
+This is **phase 4** of [the plan](PLAN.md): the mixer.
 
 ![The studio: pattern, track, project, mixer and sample panels in text mode](docs/media/studio.png)
 
 ![The piano roll: a held note, a chord and their velocities](docs/media/roll.png)
 
 ![The sound browser: 150 presets in six groups, with the knobs of the one being tried](docs/media/sounds.png)
+
+![The mixer: sixteen strips with drive, EQ, chorus, ducking and sends, and the master](docs/media/mixer.png)
 
 ## Run it
 
@@ -33,12 +35,15 @@ Open <http://localhost:9433> and press Space. It needs a window about 1280 pixel
 - **Sounds** (B): 150 presets in six groups. The arrows try them on the track, Enter keeps one, Escape goes back.
 - **Movement** (V): 2 LFOs and 2 envelopes per track. Each moves a knob, the pitch or the volume. LFOs follow the tempo or run free.
 - **Sampler:** drop a WAV on a track, or press W. The first 10 seconds at 48 kHz are used, in mono.
-- **Mixer:** level, pan, mute, solo and a meter per track.
+- **Mixer** (X): level, pan, mute, solo and a meter per track, and on each one drive, 3-band EQ, chorus, ducking and two sends.
+- **Delay and reverb,** shared by the sends. The delay goes from side to side in time with the tempo.
+- **Sidechain:** any track can push the others down. It works with the key track muted, too.
+- **Master:** compressor, tape, wobble, gain, and a limiter that never lets a sample over -1 dBFS.
 - **Undo** for every change, with the list on screen. A drag is one step.
 - **Autosave** in this browser, samples included.
 - Five colour themes (F2). F1 shows every key.
 
-Effects, GENERATE, the sample editor and the song come in later phases, so they are not on the screen.
+GENERATE, the sample editor and the song come in later phases, so they are not on the screen.
 
 ### What a step shows
 
@@ -58,6 +63,7 @@ Effects, GENERATE, the sample editor and the song come in later phases, so they 
 | `core/` | the C++ core: sequencer, 32 voices, engines, mixer. No allocation, no libm |
 | `docs/js/params.json` | every knob; makes the C++ header and the screen |
 | `docs/js/worklet.js`, `audio.js` | the core in an AudioWorklet, and the bridge to it |
+| `core/effects.cpp` | the mixer's effects |
 | `core/synths.cpp` | the ten engines of phase 3 |
 | `docs/js/presets.js`, `trims.js` | the presets, and the measured gains that make them equally loud |
 | `docs/js/project.js` | project data, undo, versions, autosave |
@@ -79,9 +85,10 @@ make
 The tests compare native and WASM bit by bit, check that every step starts on its exact sample for 10 minutes at four
 tempos, push every knob of every engine to its corners, and check undo, old projects and damaged projects. For each step
 feature, a test finds every hit in the rendered sound and compares its exact sample and note. Pitched engines are
-checked for tuning over four octaves, and every preset for loudness and clipping.
+checked for tuning over four octaves, and every preset for loudness and clipping. The effects are measured too: EQ in dB,
+the delay in samples, the reverb by the time it takes to fall 60 dB, the limiter by turning every knob at random.
 
 `node tools/ui.mjs` uses the screen with real keys and mouse in Chrome and checks what each one did.
-`node tools/load.mjs` measures the CPU and fails if an engine is over its budget. `node tools/levels.mjs` measures the
-loudness of each engine. `node tools/presets.mjs` levels the presets again after a change to an engine or a preset, and
+`node tools/load.mjs` measures the CPU and fails if an engine is over its budget. `node tools/mixload.mjs` does the same with every
+effect on. `node tools/levels.mjs` measures the loudness of each engine. `node tools/presets.mjs` levels the presets again after a change to an engine or a preset, and
 `node tools/longrun.mjs 10` plays for 10 minutes in Chrome while resizing the page and counts dropouts.
