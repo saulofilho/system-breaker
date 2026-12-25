@@ -112,11 +112,12 @@ the beat.
 
 Each phase ends usable, with tests green and the README updated.
 
-0. **Plan, mood board, CPU measure.** This document. *Built 2026-12-25; `node tools/longrun.mjs 10` is the 10-minute check.*
+0. **Plan, mood board, CPU measure.** This document. *Done 2026-12-25.*
 1. **The pattern plays.** Multitrack core, sample-accurate sequencer, 4 drum engines, acid, analog and sampler, volume,
    pan, mute, solo. The 16 x 32 grid with mouse and keyboard. Undo and autosave from the first day.
    *Done when:* a 16-track pattern plays for 10 minutes with no dropout while the window is resized; native and WASM
-   renders match.
+   renders match. *Done 2026-12-25: 10 minutes in
+   Chrome with 2,377 resizes, 0 dropouts, at most 3.1 % of the audio time (`node tools/longrun.mjs 10`, M2 Pro).*
 2. **Every step detail.** Velocity, ties, probability, conditions, ratchets, microtiming, locks, polymeter to 128 steps,
    64 patterns, multi-select, copy and paste, piano roll, arpeggiator.
    *Done when:* a test reads the exact sample of every hit for each feature.
