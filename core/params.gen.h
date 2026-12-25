@@ -2,17 +2,29 @@
 #pragma once
 namespace sb {
 constexpr int kParams = 8;
-enum Engine : int { kKick, kSnare, kHat, kClap, kAcid, kAnalog, kSampler, kEngines };
-struct ParamInfo { float min, max, def; };
+enum Engine : int { kKick, kSnare, kHat, kClap, kAcid, kAnalog, kSampler, kFm, kWave, kHarm, kModal, kSuper, kKeys, kStrings, kPerc, kGrain, kChip, kEngines };
+struct ParamInfo { float min, max, def; bool log; };
 constexpr ParamInfo kInfo[kEngines][kParams] = {
-    {{30.0f, 90.0f, 46.0f}, {0.0f, 48.0f, 26.0f}, {0.004f, 0.2f, 0.03f}, {0.05f, 2.0f, 0.38f}, {0.0f, 1.0f, 0.3f}, {0.0f, 1.0f, 0.25f}},  // kick
-    {{90.0f, 400.0f, 185.0f}, {0.02f, 0.6f, 0.12f}, {0.0f, 1.0f, 0.6f}, {0.02f, 1.0f, 0.18f}, {300.0f, 8000.0f, 1700.0f}},  // snare
-    {{200.0f, 900.0f, 430.0f}, {0.0f, 1.0f, 0.65f}, {0.01f, 1.5f, 0.05f}, {1500.0f, 12000.0f, 7500.0f}},  // hat
-    {{500.0f, 4000.0f, 1400.0f}, {0.0f, 1.0f, 0.55f}, {0.003f, 0.03f, 0.011f}, {0.03f, 1.0f, 0.17f}},  // clap
-    {{0.0f, 1.0f, 0.0f}, {60.0f, 6000.0f, 420.0f}, {0.0f, 1.0f, 0.72f}, {0.0f, 60.0f, 32.0f}, {0.03f, 2.0f, 0.22f}, {0.0f, 1.0f, 0.6f}, {0.0f, 1.0f, 0.3f}, {0.03f, 2.0f, 0.16f}},  // acid
-    {{0.0f, 1.0f, 0.0f}, {0.0f, 50.0f, 9.0f}, {0.0f, 1.0f, 0.2f}, {40.0f, 16000.0f, 1800.0f}, {0.0f, 1.0f, 0.2f}, {0.0f, 60.0f, 18.0f}, {0.001f, 2.0f, 0.002f}, {0.03f, 6.0f, 0.3f}},  // analog
-    {{0.0f, 1.0f, 0.0f}, {0.0f, 1.0f, 1.0f}, {-24.0f, 24.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, {0.001f, 2.0f, 0.001f}, {0.03f, 10.0f, 4.0f}, {100.0f, 18000.0f, 18000.0f}},  // sampler
+    {{30.0f, 90.0f, 46.0f, true}, {0.0f, 48.0f, 26.0f, false}, {0.004f, 0.2f, 0.03f, true}, {0.05f, 2.0f, 0.38f, true}, {0.0f, 1.0f, 0.3f, false}, {0.0f, 1.0f, 0.25f, false}},  // kick
+    {{90.0f, 400.0f, 185.0f, true}, {0.02f, 0.6f, 0.12f, true}, {0.0f, 1.0f, 0.6f, false}, {0.02f, 1.0f, 0.18f, true}, {300.0f, 8000.0f, 1700.0f, true}},  // snare
+    {{200.0f, 900.0f, 430.0f, true}, {0.0f, 1.0f, 0.65f, false}, {0.01f, 1.5f, 0.05f, true}, {1500.0f, 12000.0f, 7500.0f, true}},  // hat
+    {{500.0f, 4000.0f, 1400.0f, true}, {0.0f, 1.0f, 0.55f, false}, {0.003f, 0.03f, 0.011f, true}, {0.03f, 1.0f, 0.17f, true}},  // clap
+    {{0.0f, 1.0f, 0.0f, false}, {60.0f, 6000.0f, 420.0f, true}, {0.0f, 1.0f, 0.72f, false}, {0.0f, 60.0f, 32.0f, false}, {0.03f, 2.0f, 0.22f, true}, {0.0f, 1.0f, 0.6f, false}, {0.0f, 1.0f, 0.3f, false}, {0.03f, 2.0f, 0.16f, true}},  // acid
+    {{0.0f, 1.0f, 0.0f, false}, {0.0f, 50.0f, 9.0f, false}, {0.0f, 1.0f, 0.2f, false}, {40.0f, 16000.0f, 1800.0f, true}, {0.0f, 1.0f, 0.2f, false}, {0.0f, 60.0f, 18.0f, false}, {0.001f, 2.0f, 0.002f, true}, {0.03f, 6.0f, 0.3f, true}},  // analog
+    {{0.0f, 1.0f, 0.0f, false}, {0.0f, 1.0f, 1.0f, false}, {-24.0f, 24.0f, 0.0f, false}, {0.0f, 1.0f, 0.0f, false}, {0.001f, 2.0f, 0.001f, true}, {0.03f, 10.0f, 4.0f, true}, {100.0f, 18000.0f, 18000.0f, true}},  // sampler
+    {{0.0f, 5.0f, 0.0f, false}, {0.25f, 16.0f, 2.0f, false}, {0.25f, 16.0f, 1.0f, false}, {0.0f, 1.0f, 0.35f, false}, {0.01f, 8.0f, 0.4f, true}, {0.0f, 1.0f, 0.1f, false}, {0.001f, 4.0f, 0.002f, true}, {0.03f, 10.0f, 0.8f, true}},  // fm
+    {{0.0f, 5.0f, 0.0f, false}, {0.0f, 1.0f, 0.4f, false}, {-1.0f, 1.0f, 0.3f, false}, {0.0f, 50.0f, 8.0f, false}, {60.0f, 18000.0f, 9000.0f, true}, {0.0f, 1.0f, 0.1f, false}, {0.001f, 4.0f, 0.002f, true}, {0.03f, 10.0f, 0.9f, true}},  // wave
+    {{0.0f, 1.0f, 0.5f, false}, {0.0f, 1.0f, 0.5f, false}, {1.0f, 24.0f, 5.0f, true}, {0.0f, 1.0f, 0.2f, false}, {0.0f, 1.0f, 0.0f, false}, {0.0f, 1.0f, 0.3f, false}, {0.001f, 4.0f, 0.002f, true}, {0.03f, 10.0f, 1.5f, true}},  // harm
+    {{0.0f, 5.0f, 0.0f, false}, {100.0f, 12000.0f, 2500.0f, true}, {0.0f, 1.0f, 0.3f, false}, {-1.0f, 1.0f, 0.0f, false}, {0.0f, 1.0f, 0.35f, false}, {0.0f, 1.0f, 0.15f, false}, {0.03f, 10.0f, 1.5f, true}},  // modal
+    {{0.0f, 1.0f, 0.45f, false}, {0.0f, 1.0f, 0.7f, false}, {0.0f, 1.0f, 0.15f, false}, {60.0f, 18000.0f, 5000.0f, true}, {0.0f, 1.0f, 0.1f, false}, {0.0f, 60.0f, 12.0f, false}, {0.001f, 4.0f, 0.003f, true}, {0.03f, 10.0f, 0.7f, true}},  // super
+    {{0.0f, 2.0f, 0.0f, false}, {0.0f, 1.0f, 0.4f, false}, {0.0f, 1.0f, 0.3f, false}, {0.0f, 1.0f, 0.3f, false}, {0.0f, 1.0f, 0.0f, false}, {0.5f, 12.0f, 5.0f, true}, {0.03f, 10.0f, 2.0f, true}},  // keys
+    {{0.0f, 1.0f, 0.3f, false}, {0.0f, 1.0f, 0.8f, false}, {0.0f, 1.0f, 0.4f, false}, {0.0f, 1.0f, 0.5f, false}, {0.1f, 8.0f, 0.8f, true}, {200.0f, 16000.0f, 5000.0f, true}, {0.001f, 4.0f, 0.12f, true}, {0.03f, 10.0f, 2.5f, true}},  // strings
+    {{40.0f, 2000.0f, 240.0f, true}, {0.0f, 1.0f, 0.3f, false}, {0.0f, 1.0f, 0.2f, false}, {0.0f, 1.0f, 0.15f, false}, {200.0f, 12000.0f, 3000.0f, true}, {0.0f, 36.0f, 6.0f, false}, {0.03f, 10.0f, 0.25f, true}, {0.005f, 2.0f, 0.04f, true}},  // perc
+    {{0.0f, 1.0f, 0.3f, false}, {0.0f, 1.0f, 0.08f, false}, {0.01f, 0.6f, 0.12f, true}, {2.0f, 80.0f, 20.0f, true}, {-2.0f, 2.0f, 0.2f, false}, {-24.0f, 24.0f, 0.0f, false}, {0.001f, 4.0f, 0.05f, true}, {0.03f, 10.0f, 3.0f, true}},  // grain
+    {{0.0f, 4.0f, 1.0f, false}, {-48.0f, 48.0f, 0.0f, false}, {0.005f, 1.0f, 0.1f, true}, {0.0f, 1.0f, 0.1f, false}, {-24.0f, 24.0f, 0.0f, false}, {0.01f, 0.5f, 0.05f, true}, {0.001f, 4.0f, 0.001f, true}, {0.03f, 10.0f, 0.35f, true}},  // chip
 };
+constexpr bool kPoly[kEngines] = {false, false, false, false, false, true, false, true, true, true, true, true, true, true, false, true, false};     // lets 4 voices ring
+constexpr bool kSlow[kEngines] = {false, false, false, false, false, true, true, true, true, true, false, true, false, true, false, true, true};     // has an attack
 namespace p_kick { enum { tune, sweep, sweept, decay, click, drive }; }
 namespace p_snare { enum { tune, body, snap, decay, tone }; }
 namespace p_hat { enum { tune, metal, decay, tone }; }
@@ -20,4 +32,14 @@ namespace p_clap { enum { tone, width, spread, decay }; }
 namespace p_acid { enum { wave, cutoff, res, env, decay, accent, drive, length }; }
 namespace p_analog { enum { wave, detune, sub, cutoff, res, env, attack, decay }; }
 namespace p_sampler { enum { start, end, tune, loop, attack, decay, tone }; }
+namespace p_fm { enum { algo, ratio, ratiob, index, mod, fb, attack, decay }; }
+namespace p_wave { enum { table, pos, sweep, detune, cutoff, res, attack, decay }; }
+namespace p_harm { enum { bright, odd, peak, focus, stretch, damp, attack, decay }; }
+namespace p_modal { enum { material, strike, pos, stretch, damp, noise, decay }; }
+namespace p_super { enum { detune, mix, sub, cutoff, res, env, attack, decay }; }
+namespace p_keys { enum { type, bright, bell, bark, trem, speed, decay }; }
+namespace p_strings { enum { low, mid, high, depth, speed, tone, attack, decay }; }
+namespace p_perc { enum { tune, spread, ring, noise, tone, drop, decay, crack }; }
+namespace p_grain { enum { pos, spray, size, rate, scan, tune, attack, decay }; }
+namespace p_chip { enum { wave, sweep, sweept, vib, jump, jumpt, attack, decay }; }
 }  // namespace sb

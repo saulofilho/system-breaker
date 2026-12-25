@@ -44,6 +44,17 @@ try {
   await mouse([[8 + 4 * 4 + 1, 16.5]]); assert.equal(await P(`P.pats[0].steps[${k}][4].n.length`), 2, "a second note makes a chord");
   await mouse([[8 + 4 * 4 + 1, 39.5], [8 + 4 * 5 + 1, 37.5]]); const v = await P(`P.pats[0].steps[${k}].slice(4, 6).map(c => c.v)`); assert.ok(v[0] < 0.4 && v[1] > v[0], "velocity by dragging: " + v); await shot("roll"); await key("Escape");
 
+  await mouse([seq(8, 0)]); await key("Escape"); const t8 = (x) => P("P.tracks[8]" + x), knobs = await t8(".p"); await key("v"); assert.match(await text("l-par"), /LFO 1[^]*MOVES[^]*LFO 2/); await mouse([[122, 8.5]]); await key("ArrowRight", "", 3);
+  assert.equal(await t8(".m.lfo[0].to"), "wave", "the first knob comes after off, pitch and volume"); assert.equal(await t8(".m.lfo[0].amt"), 0.3, "choosing a target gives it something to do");
+  await key("ArrowDown", "", 2); await key("ArrowRight", "", 2); await key("ArrowDown"); await key("ArrowRight", "", 3); await key("ArrowDown"); await key("ArrowRight"); assert.deepEqual(await t8(".m.lfo[0]"), { shape: 2, rate: 8, retrig: true, to: "wave", amt: 0.3 }, "the LFO page from the keyboard"); await shot("lfo");
+  await mouse([[139, 6.5]]); assert.match(await text("l-par"), /ENV 1[^]*TRIM/); await mouse([[122, 8.5]]); await key("ArrowRight"); await mouse([[137, 9.5], [147, 9.5]]); assert.equal(await t8(".m.env[0].to"), "pitch"); assert.ok(await t8(".m.env[0].amt") > 0.5, "an amount by dragging"); await shot("env");
+  await mouse([[124, 6.5]]); assert.match(await text("l-par"), /CUTOFF/); assert.deepEqual(await t8(".p"), knobs, "the pages leave the knobs alone");
+
+  await mouse([seq(8, 0)]); await key("Escape"); const before = await t8(""), undo = await run("breaker.H.done.length"); await key("b"); await key("ArrowDown", "", 3); await key("ArrowRight", "", 2); await shot("sounds"); const now = await t8("");
+  assert.ok(now.pre && now.pre !== before.pre, "arrows try a sound"); assert.equal(await run("breaker.H.done.length") - undo, 1, "trying five sounds is one undo step"); await key("Escape"); assert.deepEqual(await t8(""), before, "Escape gives the old sound back");
+  await key("b"); await mouse([[2 + 22 * 5 + 2, 5 + 1 + 18 + 0.5]]); await key("Enter"); assert.equal(await t8(".pre"), "Voice Cloud"); assert.deepEqual([await t8(".engine"), await t8(".sample")], ["grain", "factory-voice"], "a granular sound brings its sample"); assert.ok(await run("!document.getElementById('app').classList.contains('room')")); await shot("kept");
+  await key("u"); assert.deepEqual(await t8(""), before); await key("e"); assert.deepEqual(await t8(".m.lfo.map(l => l.to)"), ["off", "off"], "another engine starts with nothing moving"); await key("u"); assert.deepEqual(await t8(""), before, "engine and undo");
+
   await key(" "); await wait(2500); await shot("playing"); assert.equal(await run("breaker.audio.playing"), true); await key("]"); assert.match(await say(), /next bar/); let live = ""; for (let i = 0; i < 30 && !/02▸/.test(live); i++) { await wait(100); live = await text("l-pat"); } assert.match(live, /02▸/, "the next pattern starts by itself");
   await key("f"); await key(" "); await wait(1500); const idle = await run("[...document.querySelectorAll('#l-mix .px')].length"); assert.equal(idle, 0, "meters fall to zero after stop");
   await wait(600); const last = await P("JSON.stringify(P)"); await go(2); assert.ok(await P("JSON.stringify(P)") === last, "reload brings the work back");

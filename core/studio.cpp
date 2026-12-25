@@ -1,21 +1,12 @@
 #include "studio.h"
+#include "osc.h"
 namespace sb {
 namespace {
 float gPool[kTracks][kSampleMax];
-// Band-limited edge for saw and square (PolyBLEP).
-inline float blep(float p, float d) {
-    if (p < d) { const float x = p / d; return x + x - x * x - 1.f; }
-    if (p > 1.f - d) { const float x = (p - 1.f) / d; return x * x + x + x + 1.f; }
-    return 0.f;
-}
-inline float saw(float p, float d) { return 2.f * p - 1.f - blep(p, d); }
-inline float square(float p, float d) { float q = p + .5f; if (q >= 1.f) q -= 1.f; return (p < .5f ? 1.f : -1.f) + blep(p, d) - blep(q, d); }
-inline void turn(float& p, float d) { p += d; if (p >= 1.f) p -= 1.f; }
-inline float midiHz(float note) { return 440.f * semis(note - 69.f); }
 }  // namespace
 
 void Studio::init(float sampleRate) {
-    sr_ = sampleRate;
+    sr_ = sampleRate; buildTables();
     smooth_ = 1.f - pow2(-1.f / (.004f * sr_));  // mixer moves settle in a few ms
     for (int k = 0; k < kTracks; ++k) { tracks_[k] = Track{}; tracks_[k].sample = gPool[k]; setEngine(k, 0); }
     for (Voice& v : voices_) v = Voice{};
@@ -28,13 +19,31 @@ void Studio::setEngine(int k, int e) {
     if (k < 0 || k >= kTracks || e < 0 || e >= kEngines) return;
     for (Voice& v : voices_) if (v.on && v.track == k) release(v);
     tracks_[k].engine = e;
-    for (int i = 0; i < kParams; ++i) tracks_[k].p[i] = kInfo[e][i].def;
+    for (int i = 0; i < kParams; ++i) setParam(k, i, kInfo[e][i].def);
 }
 void Studio::setParam(int k, int i, float x) {
     if (k < 0 || k >= kTracks || i < 0 || i >= kParams || !(x == x)) return;
     const ParamInfo& p = kInfo[tracks_[k].engine][i];
-    tracks_[k].p[i] = clampf(x, p.min, p.max);
+    if (p.max <= p.min) return;
+    x = clampf(x, p.min, p.max);
+    tracks_[k].p[i] = x;
+    tracks_[k].bar[i] = p.log ? log2of(x / p.min) / log2of(p.max / p.min) : (x - p.min) / (p.max - p.min);
 }
+void Studio::setLfo(int k, int i, int shape, bool sync, float rate, bool retrig, int target, float amount) {
+    if (k < 0 || k >= kTracks || i < 0 || i > 1 || !(rate == rate) || !(amount == amount)) return;
+    Lfo& l = tracks_[k].lfo[i];
+    l.shape = shape < 0 || shape > 5 ? 0 : shape; l.sync = sync; l.rate = clampf(rate, .01f, 256.f); l.retrig = retrig;
+    l.target = target < 0 || target > kVolume ? int(kNone) : target; l.amount = clampf(amount, -1.f, 1.f);
+    Track& t = tracks_[k]; t.moving = t.lfo[0].target >= 0 || t.lfo[1].target >= 0 || t.env[0].target >= 0 || t.env[1].target >= 0;
+}
+void Studio::setEnv(int k, int i, float attack, float decay, int target, float amount) {
+    if (k < 0 || k >= kTracks || i < 0 || i > 1 || !(attack == attack) || !(decay == decay) || !(amount == amount)) return;
+    Env& e = tracks_[k].env[i];
+    e.attack = clampf(attack, .001f, 4.f); e.decay = clampf(decay, .01f, 10.f);
+    e.target = target < 0 || target > kVolume ? int(kNone) : target; e.amount = clampf(amount, -1.f, 1.f);
+    Track& t = tracks_[k]; t.moving = t.lfo[0].target >= 0 || t.lfo[1].target >= 0 || t.env[0].target >= 0 || t.env[1].target >= 0;
+}
+void Studio::setTrim(int k, float g) { if (k >= 0 && k < kTracks && g == g) tracks_[k].trim = clampf(g, .05f, 8.f); }
 void Studio::setMix(int k, float level, float pan, bool mute, bool solo) {
     if (k < 0 || k >= kTracks) return;
     Track& t = tracks_[k];
@@ -84,7 +93,7 @@ void Studio::setTempo(float bpm) {
 void Studio::play() {
     clock_ = next_ = start_ = 0; clock0_ = pos0_ = 0; queued_ = 0; playing_ = true;
     if (nextPattern_ >= 0) { pattern_ = nextPattern_; nextPattern_ = -1; }
-    for (Track& t : tracks_) t.heldCount = 0;
+    for (Track& t : tracks_) { t.heldCount = 0; t.lfo[0].phase = t.lfo[1].phase = 0; }
 }
 void Studio::stop() {
     playing_ = false; lastStep_ = -1; queued_ = 0;
@@ -99,11 +108,11 @@ void Studio::trigger(int k, float vel, float note) {
     const uint8_t n = uint8_t(clampf(note, 0.f, 127.f) + .5f);
     hit(k, clampf(vel, 0.f, 1.f), &n, 1, 0, nullptr);
 }
-// A new attack, one note or a chord. Analog lets up to 4 voices ring; the others cut their last hit.
+// A new attack, one note or a chord. Poly engines let up to 4 voices ring; the others cut their last hit.
 void Studio::hit(int k, float vel, const uint8_t* note, int count, int hold, const Locks* locks) {
     Track& t = tracks_[k];
-    if (t.engine == kSampler && t.sampleLen < 2) return;
-    if (t.engine != kAnalog) for (Voice& v : voices_) if (v.on && v.track == k) release(v);
+    if ((t.engine == kSampler || t.engine == kGrain) && t.sampleLen < 2) return;
+    if (!kPoly[t.engine]) for (Voice& v : voices_) if (v.on && v.track == k) release(v);
     t.hit = ++age_;
     for (int i = 0; i < count; ++i) spawn(k, vel, note[i], i, hold, locks);
 }
@@ -126,7 +135,8 @@ void Studio::spawn(int k, float vel, int note, int index, int hold, const Locks*
     if (locks) v.locks = *locks;
     v.rnd.s = 0x9E3779B9u * (v.age + 1u) | 1u;
     v.env = v.env2 = 1.f; v.cut = -1.f;
-    if (t.engine == kAnalog || t.engine == kSampler) { v.env = 0.f; v.rising = true; }
+    if (kSlow[t.engine]) { v.env = 0.f; v.rising = true; }
+    if (t.engine == kSuper || t.engine == kStrings || t.engine == kPerc) for (int i = 0; i < 9; ++i) v.z[i] = t.engine == kPerc ? 0.f : .5f * (v.rnd.next() + 1.f) * .999f;
     if (t.engine == kAnalog) { v.ph[1] = .37f; v.ph[2] = .11f; }
     if (t.engine == kHat) for (int i = 0; i < 6; ++i) v.ph[i] = .5f * (v.rnd.next() + 1.f) * .999f;
     if (t.engine == kSampler) {
@@ -214,7 +224,7 @@ void Studio::fire(const Event& e) {
 
 float* Studio::sampleBegin(int k) {
     if (k < 0 || k >= kTracks) return nullptr;
-    for (Voice& v : voices_) if (v.track == k && v.engine == kSampler) v.on = false;
+    for (Voice& v : voices_) if (v.track == k && (v.engine == kSampler || v.engine == kGrain)) v.on = false;
     tracks_[k].sampleLen = 0;
     return tracks_[k].sample;
 }
@@ -224,30 +234,70 @@ void Studio::sampleEnd(int k, int len, float rate) {
     tracks_[k].sampleRate = clampf(rate, 4000.f, 192000.f);
 }
 
-// Adds n samples of one voice to its track's bus. A glide moves the pitch every 32 samples.
-void Studio::render(Voice& v, float* out, int n) {
-    while (v.glide != 0.f && n > 0 && v.on) {
-        const int m = n < 32 ? n : 32;
-        v.note += v.glide * float(m);
-        if ((v.glide > 0.f) == (v.note >= v.target)) { v.note = v.target; v.glide = 0.f; }
-        v.hz = midiHz(v.note);
-        voice(v, out, m); out += m; n -= m;
+float Studio::wobble(const Lfo& l, const Voice& v, int k, int i, int at) const {
+    const double inc = l.sync ? 1.0 / (double(l.rate) * stepLen_) : double(l.rate) / double(sr_);
+    const double x = l.retrig ? double(v.life) * inc : l.phase + double(at) * inc;
+    const int64_t turn = int64_t(x); const float p = float(x - double(turn));
+    switch (l.shape) {
+        case 0: return sin1(p);
+        case 1: return p < .25f ? 4.f * p : (p < .75f ? 2.f - 4.f * p : 4.f * p - 4.f);
+        case 2: return 2.f * p - 1.f;
+        case 3: return 1.f - 2.f * p;
+        case 4: return p < .5f ? 1.f : -1.f;
+        default: return 2.f * luck(uint32_t(k * 2 + i) + 128u + (l.retrig ? v.hit * 97u : 0u), uint32_t(turn)) - 1.f;
     }
-    if (n > 0 && v.on) voice(v, out, n);
 }
-void Studio::voice(Voice& v, float* out, int n) {
+// Adds n samples of one voice to its track's bus. Glides and modulation move every 32 samples.
+void Studio::render(Voice& v, float* out, int n) {
+    int at = 0;
+    while (n > 0 && v.on) {
+        const int m = (v.glide != 0.f || tracks_[v.track].moving) && n > 32 ? 32 : n;
+        if (v.glide != 0.f) {
+            v.note += v.glide * float(m);
+            if ((v.glide > 0.f) == (v.note >= v.target)) { v.note = v.target; v.glide = 0.f; }
+            v.hz = midiHz(v.note);
+        }
+        voice(v, out, m, at); v.life += m; out += m; n -= m; at += m;
+    }
+}
+void Studio::voice(Voice& v, float* out, int n, int at) {
     const Track& t = tracks_[v.track];
-    float p[kParams];
+    float p[kParams], note = v.note, hz = v.hz, loud = 1.f;
     for (int i = 0; i < kParams; ++i) p[i] = t.p[i];
-    if (v.engine == t.engine) for (int i = 0; i < v.locks.n; ++i) { const ParamInfo& q = kInfo[v.engine][v.locks.index[i]]; p[v.locks.index[i]] = clampf(v.locks.value[i], q.min, q.max); }
-    const float vol = v.vel * v.vel;
+    const bool own = v.engine == t.engine;
+    if (own) for (int i = 0; i < v.locks.n; ++i) { const ParamInfo& q = kInfo[v.engine][v.locks.index[i]]; p[v.locks.index[i]] = clampf(v.locks.value[i], q.min, q.max); }
+    if (own && t.moving) {
+        float add[kParams] = {}, bend = 0.f; bool any[kParams] = {};
+        auto apply = [&](int target, float amount, float x, float up) {  // x: the shape; up: the same from 0 to 1, for volume
+            if (target < 0) return;
+            if (target < kParams) { add[target] += amount * x; any[target] = true; }
+            else if (target == kPitch) bend += amount * absf(amount) * 24.f * x;
+            else loud *= amount >= 0.f ? 1.f - amount + amount * up : 1.f + amount * up;
+        };
+        for (int i = 0; i < 2; ++i) if (t.lfo[i].target >= 0) { const float x = wobble(t.lfo[i], v, v.track, i, at); apply(t.lfo[i].target, t.lfo[i].amount, x, .5f + .5f * x); }
+        for (const Env& e : t.env) if (e.target >= 0) {
+            const float s = float(v.life) / sr_, x = s < e.attack ? s / e.attack : pow2(-9.965784f * (s - e.attack) / e.decay);
+            apply(e.target, e.amount, x, x);
+        }
+        for (int i = 0; i < kParams; ++i) if (any[i]) {
+            const ParamInfo& q = kInfo[v.engine][i];
+            if (q.max <= q.min) continue;
+            float b = t.bar[i];
+            for (int j = 0; j < v.locks.n; ++j) if (v.locks.index[j] == i) b = q.log ? log2of(p[i] / q.min) / log2of(q.max / q.min) : (p[i] - q.min) / (q.max - q.min);
+            b = clampf(b + add[i], 0.f, 1.f);
+            p[i] = q.log ? q.min * pow2(b * log2of(q.max / q.min)) : q.min + b * (q.max - q.min);
+        }
+        if (bend != 0.f) { note += bend; hz = midiHz(note); }
+    }
+    if (v.life == 0) v.loud = loud;
+    const float vol = v.vel * v.vel * t.trim;
     float buf[kBlock];
     bool done = false;
     switch (v.engine) {
         case kKick: {
             using namespace p_kick;
             const float d = decay60(p[decay], sr_), dp = decay60(p[sweept] * 3.f, sr_), dc = decay60(.012f, sr_);
-            const float base = p[tune] * semis(v.note - 36.f) / sr_, k = 1.f + p[drive] * 7.f, norm = .82f / softClip(k * .9f), ck = p[click] * .5f;
+            const float base = p[tune] * semis(note - 36.f) / sr_, k = 1.f + p[drive] * 7.f, norm = .82f / softClip(k * .9f), ck = p[click] * .5f;
             for (int i = 0; i < n; ++i) {
                 turn(v.ph[0], clampf(base * semis(p[sweep] * v.env2), 0.f, .45f));
                 const float s = softClip(sin1(v.ph[0]) * v.env * k * .9f) * norm;
@@ -261,7 +311,7 @@ void Studio::voice(Voice& v, float* out, int n) {
         }
         case kSnare: {
             using namespace p_snare;
-            const float db = decay60(p[body], sr_), dn = decay60(p[decay], sr_), w = p[tune] * semis(v.note - 60.f) / sr_;
+            const float db = decay60(p[body], sr_), dn = decay60(p[decay], sr_), w = p[tune] * semis(note - 60.f) / sr_;
             v.f1.set(p[tone], .7f, sr_);
             for (int i = 0; i < n; ++i) {
                 const float bend = 1.f + v.env * v.env * .6f;
@@ -276,7 +326,7 @@ void Studio::voice(Voice& v, float* out, int n) {
         case kHat: {
             using namespace p_hat;
             constexpr float ratio[6] = {1.f, 1.342f, 1.2312f, 1.6532f, 1.9523f, 2.1523f};
-            const float d = decay60(p[decay], sr_), w = p[tune] * semis(v.note - 60.f) / sr_;
+            const float d = decay60(p[decay], sr_), w = p[tune] * semis(note - 60.f) / sr_;
             v.f1.set(p[tone], .9f, sr_); v.f2.set(p[tone] * .8f, .7f, sr_);
             for (int i = 0; i < n; ++i) {
                 float m = 0.f;
@@ -293,7 +343,7 @@ void Studio::voice(Voice& v, float* out, int n) {
             using namespace p_clap;
             const float d = decay60(p[decay], sr_), db = decay60(p[spread] * 1.6f, sr_);
             const int gap = int(p[spread] * sr_);
-            v.f1.set(p[tone] * semis(v.note - 60.f), 3.2f - 2.5f * p[width], sr_);
+            v.f1.set(p[tone] * semis(note - 60.f), 3.2f - 2.5f * p[width], sr_);
             for (int i = 0; i < n; ++i) {
                 if (v.t < gap * 3 && v.t % gap == 0) v.env = 1.f;       // three short claps, then the room
                 if (v.t == gap * 3) { v.env = 0.f; v.env2 = 1.f; }
@@ -309,7 +359,7 @@ void Studio::voice(Voice& v, float* out, int n) {
         case kAcid: {
             using namespace p_acid;
             const float acc = v.vel > .9f ? p[accent] : 0.f;
-            const float d = decay60(p[decay] * (1.f - acc * .5f), sr_), da = decay60(p[length] * 2.5f, sr_), dph = clampf(v.hz / sr_, 0.f, .45f);
+            const float d = decay60(p[decay] * (1.f - acc * .5f), sr_), da = decay60(p[length] * 2.5f, sr_), dph = clampf(hz / sr_, 0.f, .45f);
             const float k = 1.f + p[drive] * 5.f, norm = 1.f / softClip(k);
             const bool sq = p[wave] >= .5f;
             if (v.cut < 0.f) v.cut = p[cutoff];
@@ -329,7 +379,7 @@ void Studio::voice(Voice& v, float* out, int n) {
         case kAnalog: {
             using namespace p_analog;
             const float da = decay60(p[decay], sr_), up = 1.f / (p[attack] * sr_), dt = semis(p[detune] * .005f);
-            const float a = clampf(v.hz * dt / sr_, 0.f, .45f), b = clampf(v.hz / dt / sr_, 0.f, .45f), c = clampf(v.hz * .5f / sr_, 0.f, .45f), q = .6f + p[res] * p[res] * 11.f;
+            const float a = clampf(hz * dt / sr_, 0.f, .45f), b = clampf(hz / dt / sr_, 0.f, .45f), c = clampf(hz * .5f / sr_, 0.f, .45f), q = .6f + p[res] * p[res] * 11.f;
             if (v.cut < 0.f) v.cut = p[cutoff];
             for (int i = 0; i < n; ++i) {
                 v.cut += (p[cutoff] - v.cut) * smooth_;
@@ -349,7 +399,7 @@ void Studio::voice(Voice& v, float* out, int n) {
             using namespace p_sampler;
             const int len = t.sampleLen;
             const double from = double(clampf(p[start], 0.f, .999f)) * len, to = double(p[end]) * len;
-            const double inc = double(t.sampleRate / sr_ * semis(v.note - 60.f + p[tune]));
+            const double inc = double(t.sampleRate / sr_ * semis(note - 60.f + p[tune]));
             const float d = decay60(p[decay], sr_), up = 1.f / (p[attack] * sr_);
             const bool loops = p[loop] >= .5f && to - from > 32.0;
             v.f1.set(p[tone], .7f, sr_);
@@ -370,8 +420,9 @@ void Studio::voice(Voice& v, float* out, int n) {
             done = done || (!v.rising && v.env < 1e-4f);
             break;
         }
-        default: done = true; for (int i = 0; i < n; ++i) buf[i] = 0.f;
+        default: done = synth(v, p, hz, buf, n);
     }
+    if (v.loud != 1.f || loud != 1.f) { const float d = (loud - v.loud) / float(n); for (int i = 0; i < n; ++i) { v.loud += d; buf[i] *= v.loud; } v.loud = loud; }
     if (v.fadeStep > 0.f) {
         for (int i = 0; i < n; ++i) { v.fade -= v.fadeStep; if (v.fade <= 0.f) { v.fade = 0.f; done = true; } out[i] += buf[i] * vol * v.fade; }
     } else for (int i = 0; i < n; ++i) out[i] += buf[i] * vol;
@@ -389,6 +440,7 @@ void Studio::segment(float* l, float* r, int n) {
     for (int i = 0; i < n; ++i) l[i] = r[i] = 0.f;
     for (int k = 0; k < kTracks; ++k) {
         Track& t = tracks_[k];
+        for (Lfo& y : t.lfo) if (y.target >= 0) y.phase += double(n) * (y.sync ? 1.0 / (double(y.rate) * stepLen_) : double(y.rate) / double(sr_));
         const bool open = !t.mute && (!solo || t.solo);
         const float g = open ? t.level * t.level * 1.4142f : 0.f;
         const float gl = g * sin1(.25f + t.pan * .25f), gr = g * sin1(t.pan * .25f);  // equal power

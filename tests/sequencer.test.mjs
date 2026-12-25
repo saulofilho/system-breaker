@@ -50,7 +50,7 @@ test("a tie keeps one voice, holds it and glides", () => {
   const a = go(0), b = go(1); assert.equal(b.mx, 1); assert.ok(b.e > a.e * 20, `held ${b.e} against ${a.e}`); assert.ok(Math.abs(b.cross - 220 / 8) <= 3, "220 Hz after the glide: " + b.cross);
 });
 test("chords play on every engine, and a tie across two chords stays at 4 voices", () => {
-  for (let e = 0; e < 7; e++) { const r = rig(); r.x.sb_engine(0, e); r.step(0, { n: [48, 52, 55, 59] }); r.x.sb_play(); r.x.sb_process(N); assert.equal(r.x.sb_voices(), 4, "engine " + e); }
+  for (let e = 0; e < 17; e++) { const r = rig(); r.x.sb_engine(0, e); r.step(0, { n: [48, 52, 55, 59] }); r.x.sb_play(); r.x.sb_process(N); assert.equal(r.x.sb_voices(), 4, "engine " + e); }
   const r = rig(); r.x.sb_engine(0, 5); r.x.sb_param(0, 7, 6); r.step(0, { n: [48, 52, 55, 59] }); r.step(1, { n: [50, 53], tie: 1 }); r.step(2, { n: [50, 53, 57], tie: 1 }); r.x.sb_play(); r.run(LEN * 1.5); assert.equal(r.x.sb_voices(), 2); r.run(LEN); assert.equal(r.x.sb_voices(), 3);
 });
 test("the busiest pattern keeps every hit", () => {

@@ -19,7 +19,7 @@ test("native and WASM renders are the same bits", () => {
     if (op === "play") c.x.sb_play(); else if (op === "stop") c.x.sb_stop();
     else if (op === "e") c.x.sb_engine(...a); else if (op === "p") c.x.sb_param(...a); else if (op === "m") c.x.sb_mix(...a);
     else if (op === "s") c.x.sb_step(...a); else if (op === "t") c.x.sb_tempo(...a); else if (op === "g") c.x.sb_trigger(...a);
-    else if (op === "l") c.x.sb_lock(...a); else if (op === "n") c.x.sb_length(...a); else if (op === "r") c.x.sb_arp(...a); else if (op === "c") c.x.sb_pattern(...a); else if (op === "f") c.x.sb_fill(...a); else if (op === "q") c.x.sb_seed(...a);
+    else if (op === "l") c.x.sb_lock(...a); else if (op === "n") c.x.sb_length(...a); else if (op === "r") c.x.sb_arp(...a); else if (op === "c") c.x.sb_pattern(...a); else if (op === "f") c.x.sb_fill(...a); else if (op === "q") c.x.sb_seed(...a); else if (op === "w") c.x.sb_lfo(...a); else if (op === "v") c.x.sb_env(...a); else if (op === "x") c.x.sb_trim(...a);
     else if (op === "a") load(c, a[0], Float32Array.from({ length: a[1] }, (_, i) => ((i * 7919) % 2000) / 1000 - 1), a[2]);
     else c.run(a[0], (l, r) => { for (const ch of [l, r]) { const i = new Int32Array(ch.buffer, ch.byteOffset, N); for (let j = 0; j < N; j++) { if (i[j] !== want[at++]) diff++; loud = Math.max(loud, Math.abs(ch[j])); if (!Number.isFinite(ch[j])) bad++; } } });
   }
@@ -48,7 +48,7 @@ for (const [e, eng] of engines.entries()) test(`${eng.label}: sounds, ends, neve
     eng.params.forEach((p, j) => c.x.sb_param(0, j, i >> j & 1 ? p.max : p.min)); c.x.sb_trigger(0, 1, i & 1 ? 100 : 24);
     c.run(20, (l, r) => { for (let j = 0; j < N; j++) if (!(Math.abs(l[j]) <= 1 && Math.abs(r[j]) <= 1)) assert.fail(`corner ${i}: ${l[j]}`); });
   }
-  eng.params.forEach((p, j) => c.x.sb_param(0, j, p.id === "decay" || p.id === "length" ? p.min : p.def)); c.run(1500);
+  eng.params.forEach((p, j) => c.x.sb_param(0, j, /^(decay|length|attack|crack)$/.test(p.id) ? p.min : p.def)); c.run(1500);
   assert.equal(c.x.sb_voices(), 0);
 });
 

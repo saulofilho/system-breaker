@@ -3,7 +3,7 @@ import { WHEN, ARP } from "./project.js";
 const cond = (w) => { const i = WHEN.indexOf(w ?? "always"); if (i < 3) return Math.max(0, i); const [a, b] = w.split(":"); return +b * 8 + +a; };
 const here = (p) => new URL(p, import.meta.url);
 export class Audio {
-  constructor(engines, bytes) { this.engines = engines; this.bytes = bytes; this.ctx = null; this.node = null; this.playing = false; this.tele = null; this.queue = []; this.peaks = new Float32Array(16); this.load = 0; this.pv = null; this.pvSample = null; }
+  constructor(engines, bytes, mod) { this.mod = mod; this.engines = engines; this.bytes = bytes; this.ctx = null; this.node = null; this.playing = false; this.tele = null; this.queue = []; this.peaks = new Float32Array(16); this.load = 0; this.pv = null; this.pvSample = null; }
   /** Needs a click or key press. `send` posts the whole project once the core exists. */
   async start(full) {
     this.starting ??= (async () => {
@@ -21,7 +21,11 @@ export class Audio {
   stop() { this.playing = false; this.queue = []; this.send(["stop"]); }
   /** [step, time, pattern] of the steps whose sound has reached the speakers. */
   due() { const o = [], t = this.ctx.currentTime - (this.ctx.outputLatency || 0); while (this.queue.length && this.queue[0][1] <= t) o.push(this.queue.shift()); return o; }
-  trackCmds(t, k) { const e = this.engines.findIndex((x) => x.id === t.engine); return [["engine", k, e], ...this.engines[e].params.map((p, i) => ["param", k, i, t.p[p.id]])]; }
+  trackCmds(t, k) { const e = this.engines.findIndex((x) => x.id === t.engine); return [["engine", k, e], ...this.engines[e].params.map((p, i) => ["param", k, i, t.p[p.id]]), ...this.modCmds(t, k), ["trim", k, t.trim]]; }
+  modCmds(t, k) {
+    const e = this.engines.find((x) => x.id === t.engine), to = (id) => (id === "pitch" ? 8 : id === "volume" ? 9 : e.params.findIndex((p) => p.id === id));
+    return [...t.m.lfo.map((l, i) => { const r = this.mod.rates[l.rate]; return ["lfo", k, i, l.shape, r.steps ? 1 : 0, r.steps ?? r.hz, +l.retrig, to(l.to), l.amt]; }), ...t.m.env.map((v, i) => ["env", k, i, v.a, v.d, to(v.to), v.amt])];
+  }
   arpCmd(t, k) { return ["arp", k, t.arp, ARP.every[t.every][1], t.oct]; }
   stepCmds(eng, i, k, s, c) {
     if (!c) return [["step", i, k, s, 0, 0, 0, 0, 0, 0, 0, 100, 0, 1, 0]];
@@ -36,7 +40,7 @@ export class Audio {
   hit(t, k, note, sample, cols, ms) {
     if (!this.pv) { this.pv = new WebAssembly.Instance(new WebAssembly.Module(this.bytes), {}).exports; this.pv._initialize?.(); this.pv.sb_init(48000); }
     const x = this.pv, key = sample?.data ?? null; x.sb_stop(); for (let i = 0; i < 2; i++) x.sb_process(128);
-    if (t.engine === "sampler" && this.pvSample !== key) { const n = Math.min(sample?.data.length ?? 0, x.sb_sample_max()), at = x.sb_sample_begin(0); if (n) new Float32Array(x.memory.buffer, at, n).set(sample.data.subarray(0, n)); x.sb_sample_end(0, n, sample?.rate ?? 48000); this.pvSample = key; }
+    if ((t.engine === "sampler" || t.engine === "grain") && this.pvSample !== key) { const n = Math.min(sample?.data.length ?? 0, x.sb_sample_max()), at = x.sb_sample_begin(0); if (n) new Float32Array(x.memory.buffer, at, n).set(sample.data.subarray(0, n)); x.sb_sample_end(0, n, sample?.rate ?? 48000); this.pvSample = key; }
     for (const [f, , ...a] of this.trackCmds(t, 0)) x["sb_" + f](0, ...a);
     x.sb_mix(0, 0.84, 0.5, 0, 0); x.sb_trigger(0, 0.85, note);
     const out = new Float32Array(cols), blocks = Math.ceil((ms * 48) / 128);

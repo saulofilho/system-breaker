@@ -44,10 +44,15 @@ struct Ladder {  // 4 one-pole TPT stages, zero-delay feedback, soft-clipped inp
     }
 };
 
+enum Target : int { kNone = -1, kPitch = kParams, kVolume };  // 0 to 7: a knob of the engine
+struct Lfo { int shape = 0, target = kNone; bool sync = false, retrig = false; float rate = 1.f, amount = 0; double phase = 0; };  // rate: steps a cycle, or Hz
+struct Env { int target = kNone; float attack = .001f, decay = .3f, amount = 0; };
 struct Track {
     int engine = 0;
     float p[kParams] = {};
-    float level = .8f, pan = .5f;
+    float bar[kParams] = {};         // the same knobs from 0 to 1, where modulation adds up
+    Lfo lfo[2]; Env env[2]; bool moving = false;
+    float level = .8f, pan = .5f, trim = 1.f;
     bool mute = false, solo = false;
     float gl = 0, gr = 0, peak = 0;  // smoothed gains; peak since the last read
     uint32_t hit = 0;                // voices of the last hit carry this number
@@ -65,7 +70,10 @@ struct Voice {
     float amp = 0, env = 0, env2 = 0, cut = 0;
     bool rising = false;
     float ph[6] = {};
-    double pos = 0;
+    double pos = 0, grain[8] = {};
+    float z[80] = {};                // partials, modes, extra oscillators, grains
+    float loud = 1;                  // volume modulation, smoothed
+    int64_t life = 0;                // samples since the attack
     int t = 0;
     Noise rnd;
     Svf f1, f2;
@@ -77,6 +85,9 @@ public:
     void init(float sampleRate);
     void setEngine(int track, int engine);            // also loads that engine's default parameters
     void setParam(int track, int index, float value); // real units, clamped to the table
+    void setLfo(int track, int i, int shape, bool sync, float rate, bool retrig, int target, float amount);
+    void setEnv(int track, int i, float attack, float decay, int target, float amount);
+    void setTrim(int track, float gain);              // evens out presets
     void setMix(int track, float level, float pan, bool mute, bool solo);
     void setStep(int pattern, int track, int step, const Step& s);
     void addLock(int pattern, int track, int step, int index, float value);
@@ -110,7 +121,9 @@ private:
     float luck(uint32_t a, uint32_t b) const;         // 0 to 1, from the seed
     int64_t sampleOf(double pos) const { return int64_t(clock0_ + (pos - pos0_) * stepLen_ + .5); }
     void render(Voice& v, float* out, int n);
-    void voice(Voice& v, float* out, int n);
+    void voice(Voice& v, float* out, int n, int at);
+    bool synth(Voice& v, const float* p, float hz, float* buf, int n);  // synths.cpp; true when it has ended
+    float wobble(const Lfo& l, const Voice& v, int track, int i, int at) const;
     void segment(float* l, float* r, int n);
     void release(Voice& v);
 

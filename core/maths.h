@@ -16,6 +16,16 @@ inline float pow2(float x) {
     float e; std::memcpy(&e, &bits, 4);
     return m * e;
 }
+// log2 for positive x, error under 2e-6.
+inline float log2of(float x) {
+    uint32_t b; std::memcpy(&b, &x, 4);
+    int e = int(b >> 23) - 127; b = (b & 0x7FFFFFu) | 0x3F800000u;
+    float m; std::memcpy(&m, &b, 4);
+    if (m > 1.41421356f) { m *= .5f; ++e; }
+    const float t = (m - 1.f) / (m + 1.f), t2 = t * t;
+    return float(e) + 2.88539008f * t * (1.f + t2 * (1.f / 3.f + t2 * (.2f + t2 * (1.f / 7.f + t2 * (1.f / 9.f)))));
+}
+inline float frac(float x) { x -= float(int(x)); return x < 0.f ? x + 1.f : x; }
 inline float semis(float st) { return pow2(st * (1.f / 12.f)); }
 // Multiplier per sample for an exponential that falls 60 dB in t seconds.
 inline float decay60(float t, float sr) { return pow2(-9.965784f / (t * sr)); }

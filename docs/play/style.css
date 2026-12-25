@@ -42,11 +42,15 @@ body.drop #app{outline:2px dashed var(--cf-accent);outline-offset:-2px}
 noscript{padding:2em}
 .pick{background:color-mix(in srgb,var(--cf-accent) 34%,var(--cf-bg))}
 .pick.f0,.pick.f1,.pick.f2,.pick.f3{color:var(--cf-hi)}
-#roll,#l-roll,#l-side{visibility:hidden}
+#roll,#l-roll,#l-side,#l-brow{visibility:hidden}
 #l-side{pointer-events:none}
 #b-lock[aria-pressed="true"]{background:var(--cf-accent);color:var(--cf-bg)}
 #b-lock[aria-pressed="true"] *{color:inherit}
-#app.rolling #roll,#app.rolling #l-roll,#app.rolling #l-side{visibility:visible}
+#app.room #roll,#app.browsing #l-brow,#app.rolling #l-roll,#app.rolling #l-side{visibility:visible}
 #roll{background:var(--cf-bg)}
-#app.rolling :is(#seq,#trk,#prj,#mix,#stp,#l-seq,#l-eng,#l-par,#l-hit,#l-pat,#l-his,#l-mix,#l-step){visibility:hidden}
+#app.room :is(#l-tab,#seq,#trk,#prj,#mix,#stp,#l-seq,#l-eng,#l-par,#l-hit,#l-pat,#l-his,#l-mix,#l-step){visibility:hidden}
 [data-cf-theme="back-to-1985"] .pick{background:#c4c4c4}
+#app.moving #l-hit{display:none}
+#l-tab{z-index:1}
+#l-tab>div>*{background:var(--cf-bg)}
+#l-tab .sel{background:var(--cf-fg)}

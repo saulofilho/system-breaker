@@ -5,7 +5,7 @@ export function script() {
   let seed = 11; const R = () => (seed = (seed * 48271) % 2147483647) / 2147483647, o = [];
   o.push("a 14 30000 44100", "a 15 9000 22050");                            // two samples
   for (let k = 0; k < 16; k++) {
-    const e = k < 8 ? k % 4 : k < 14 ? 4 + (k % 2) : 6;
+    const e = k < 14 ? [0, 1, 7, 8, 9, 10, 11, 12, 13, 14, 16, 4, 5, 3][k] : k === 14 ? 15 : 6;
     o.push(`e ${k} ${e}`, `m ${k} ${(0.5 + R() * 0.4).toFixed(3)} ${R().toFixed(3)} 0 0`);
     for (let s = 0; s < 32; s++) if (R() < 0.45) {
       const n = engines[e].note, many = R() < 0.2 ? 1 + Math.floor(R() * 4) : 1, pat = R() < 0.3 ? 1 : 0;
@@ -13,7 +13,7 @@ export function script() {
       if (R() < 0.3) o.push(`l ${pat} ${k} ${s} ${Math.floor(R() * 8)} ${(R() * 400).toFixed(3)}`);
     }
   }
-  o.push("n 0 3 7", "n 0 4 29", "n 1 6 128", "r 13 3 0.6667 2", "r 5 4 0.5 3", "q 5", "t 133.7", "play", "b 800");
+  o.push("n 0 3 7", "n 0 4 29", "n 1 6 128", "r 13 3 0.6667 2", "r 5 4 0.5 3", "q 5", ...Array.from({ length: 16 }, (_, k) => [`w ${k} 0 ${k % 6} ${k % 2} ${(0.5 + R() * 9).toFixed(3)} ${k % 3 ? 0 : 1} ${Math.floor(R() * 11) - 1} ${(R() * 2 - 1).toFixed(3)}`, `w ${k} 1 ${(k + 3) % 6} 0 5.5 1 8 ${(R() * 0.3).toFixed(3)}`, `v ${k} 0 ${(R() * 0.1 + 0.001).toFixed(4)} ${(R() + 0.02).toFixed(3)} ${Math.floor(R() * 10)} ${(R() * 2 - 1).toFixed(3)}`, `x ${k} ${(0.6 + R() * 0.8).toFixed(3)}`]).flat(), "t 133.7", "play", "b 800");
   for (let i = 0; i < 160; i++) {                                           // turn knobs, mute, solo, change tempo and engines
     const k = Math.floor(R() * 16), x = R();
     if (x < 0.6) o.push(`p ${k} ${Math.floor(R() * 8)} ${(R() * (R() < 0.5 ? 1 : 2000)).toFixed(4)}`);
@@ -21,7 +21,7 @@ export function script() {
     else if (x < 0.85) o.push(`t ${(80 + R() * 100).toFixed(2)}`);
     else if (x < 0.95) o.push(`g ${k} ${R().toFixed(3)} ${40 + Math.floor(R() * 40)}`);
     else if (x < 0.97) o.push(`c ${Math.floor(R() * 2)}`, `f ${Math.floor(R() * 2)}`);
-    else o.push(`e ${k} ${Math.floor(R() * 7)}`);
+    else o.push(`e ${k} ${Math.floor(R() * engines.length)}`);
     o.push(`b ${1 + Math.floor(R() * 60)}`);
   }
   o.push("stop", "b 200"); return o;

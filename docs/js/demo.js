@@ -1,5 +1,5 @@
 // The kit and pattern a new visitor hears. Original; sounds come from the core and from the two samples made below.
-import { blank, defaults, MAX_STEPS } from "./project.js";
+import { blank, defaults, MAX_STEPS } from "./project.js"; import { presets } from "./presets.js";
 const bars = (s) => [...s.replace(/[ |]/g, "")].map((c) => (c === "." ? null : c === "X" ? 1 : +c / 10));
 //  name, short, family, engine, changes to the engine's defaults, level, pan, steps (velocity 1-9, X = full), notes
 const KIT = [
@@ -20,12 +20,14 @@ const KIT = [
   ["VOICE", "VOX", 3, "sampler", { decay: 0.7 }, 0.74, 0.34, "..............7.|......7.........", [[14, 57], [22, 60]], "factory-voice"],
   ["NOISE", "NOI", 3, "sampler", { attack: 0.6, decay: 5 }, 0.72, 0.6, "................|7...............", [], "factory-sweep"],
 ];
-export function demo(engines) {
-  const p = blank(engines); p.bpm = 128;
+const SOUNDS = { RIM: "Wood Block", STAB: "Dub Chord", ARP: "Harmonic Pluck", LEAD: "Glass Lead", PAD: "Choir Pad" };
+export function demo(engines, mod) {
+  const p = blank(engines), list = presets(engines, mod); p.bpm = 128;
   KIT.forEach(([name, short, fam, engine, ch, level, pan, st, notes = [], sample = null], k) => {
     const e = engines.find((x) => x.id === engine), at = new Map(notes);
     p.pats[0].steps[k] = [...bars(st).map((v, s) => (v === null ? null : { v, n: [at.get(s) ?? e.note].flat() })), ...Array(MAX_STEPS - 32).fill(null)];
     Object.assign(p.tracks[k], { name, short, fam, engine, p: { ...defaults(e), ...ch }, level, pan, sample });
+    const x = list.find((q) => q.name === SOUNDS[name]); if (x) Object.assign(p.tracks[k], { engine: x.engine, p: { ...x.p }, m: structuredClone(x.m), trim: x.trim, pre: x.name });
   });
   // What a step can do, in the first pattern: ratchets, chance, a slide, a lock, an arpeggio, a track of 12 steps.
   const at = (name) => KIT.findIndex((x) => x[0] === name), S = (name, s, more) => Object.assign(p.pats[0].steps[at(name)][s], more), A = p.pats[0];
@@ -46,6 +48,8 @@ export function factory() {
     for (let i = 0; i < voice.length; i++) { ph += (261.6 * (1 + 0.006 * Math.sin((i / rate) * 34))) / rate; let x = 0; if (ph >= 1) { ph -= 1; x = 1; } const y = x + 2 * r * Math.cos(w) * y1 - r * r * y2; y2 = y1; y1 = y; voice[i] += y * g * Math.min(1, i / 900) * Math.min(1, (voice.length - i) / 9000); }
   }
   for (let i = 0; i < sweep.length; i++) { const t = i / sweep.length, g = 0.02 + 0.3 * t * t; a += g * (noise() - a - 0.4 * b); b += g * a; sweep[i] = a * Math.min(1, i / 2000) * Math.min(1, (sweep.length - i) / 3000); }
-  for (const d of [voice, sweep]) { let m = 0; for (const v of d) m = Math.max(m, Math.abs(v)); for (let i = 0; i < d.length; i++) d[i] *= 0.8 / m; }
-  return new Map([["factory-voice", { name: "voice ah", rate, data: voice }], ["factory-sweep", { name: "noise sweep", rate, data: sweep }]]);
+  const chord = new Float32Array(rate * 2.5);                    // a soft minor ninth, five notes of a few partials each
+  [110, 164.81, 220, 261.63, 493.88].forEach((f, j) => { for (let h = 1; h < 7; h++) for (const d of [-1.3, 1.3]) { const w = (2 * Math.PI * (f * h + d * h * 0.4)) / rate; for (let i = 0; i < chord.length; i++) chord[i] += (Math.sin(w * i + j + h) / h ** 1.6) * Math.exp((-i / rate) * (0.12 + h * 0.1)) * Math.min(1, i / 500) * Math.min(1, (chord.length - i) / 8000); } });
+  for (const d of [voice, sweep, chord]) { let m = 0; for (const v of d) m = Math.max(m, Math.abs(v)); for (let i = 0; i < d.length; i++) d[i] *= 0.8 / m; }
+  return new Map([["factory-voice", { name: "voice ah", rate, data: voice }], ["factory-sweep", { name: "noise sweep", rate, data: sweep }], ["factory-chord", { name: "soft chord", rate, data: chord }]]);
 }

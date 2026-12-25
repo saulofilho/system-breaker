@@ -31,12 +31,13 @@ ENGINE
 </pre>
   <pre class="tui at" id="mix" data-tui="box" data-title="MIXER" data-cols="72" data-rows="18" style="--x:38;--y:23"></pre>
   <pre class="tui at" id="stp" data-tui="box" data-title="STEP" data-cols="50" data-rows="18" style="--x:110;--y:23">
-<button data-tui="button" id="b-roll" data-hotkey="p">Piano roll</button> <button data-tui="button" id="b-lock" data-hotkey="l">Lock</button> <button data-tui="button" id="b-wav" data-hotkey="w">Load WAV</button>
+<button data-tui="button" id="b-brow" data-hotkey="b">Browse</button> <button data-tui="button" id="b-roll">Roll</button> <button data-tui="button" id="b-lock" data-hotkey="l">Lock</button> <button data-tui="button" id="b-wav" data-hotkey="w">Load WAV</button>
 ---
 </pre>
   <pre class="at live" id="l-top" style="--x:30;--y:2" aria-hidden="true"></pre>
   <pre class="at live" id="l-seq" style="--x:2;--y:5" tabindex="0" role="application" aria-label="Pattern, 16 tracks by 32 steps. Arrow keys move, Enter switches a step, Shift with the arrows selects, Alt with the arrows changes the note."></pre>
-  <pre class="at live" id="l-eng" style="--x:130;--y:5"></pre>
+  <pre class="at live" id="l-eng" style="--x:129;--y:5"></pre>
+  <pre class="at live" id="l-tab" style="--x:122;--y:6"></pre>
   <pre class="at live" id="l-par" style="--x:122;--y:7" tabindex="0" role="application" aria-label="Sound of the track. Up and down choose a setting, left and right change it."></pre>
   <pre class="at live" id="l-hit" style="--x:122;--y:16" aria-hidden="true"></pre>
   <pre class="at live" id="l-pat" style="--x:2;--y:27" role="application" aria-label="Patterns 1 to 64. The bracket keys go to the previous and next one."></pre>
@@ -45,30 +46,33 @@ ENGINE
   <pre class="at live" id="l-step" style="--x:112;--y:26" tabindex="0" role="application" aria-label="Details of the step. Up and down choose one, left and right change it."></pre>
   <pre class="tui at" id="roll" data-tui="box" data-weight="double" data-title="PIANO ROLL" data-cols="160" data-rows="37" style="--x:0;--y:4"></pre>
   <pre class="at live" id="l-roll" style="--x:2;--y:5" tabindex="0" role="application" aria-label="Piano roll. Arrow keys move, Enter writes or erases a note, T ties, Escape closes."></pre>
+  <pre class="at live" id="l-brow" style="--x:2;--y:5" tabindex="0" role="application" aria-label="Sounds. Arrow keys try them on the track, Enter keeps one, Escape goes back."></pre>
   <pre class="at live" id="l-side" style="--x:139;--y:7" aria-hidden="true"></pre>
   <div class="at" id="say" style="--x:1;--y:43;--w:158" aria-live="polite"></div>
   <pre class="at bar" id="keys" style="--x:0;--y:44;--w:160"></pre>
   <pre class="tui" id="help" data-tui="window" data-cf-tone="pop" data-title="HELP" data-close data-modal data-shadow data-x="center" data-y="center" hidden>
-<span class="cf-h">PATTERN</span>                              <span class="cf-h">ANYWHERE</span>
-Arrows       move                    Space   play, stop
-Enter        step on, off            F       fill, while held
-T            tie to the step before  M  S    mute, solo the track
-Alt ↑ ↓      note up, down           E       next engine
-Alt ← →      one octave              H       hear the track
-Shift arrows select                  P       piano roll
-Cmd C X V    copy, cut, paste        L       lock: knobs change the step
-Cmd A        select the track        W       load a WAV
-Delete       erase                   U  R    undo, redo
-PgUp PgDn    32 steps back, on       D       duplicate the pattern
-[ ]          other pattern           F1 F2   help, theme
+<span class="cf-h">PATTERN</span>                                  <span class="cf-h">ANYWHERE</span>
+Arrows       move                        Space   play, stop
+Enter        step on, off                F       fill, while held
+T            tie to the step before      M  S    mute, solo the track
+Alt ↑ ↓      note up, down               E       next engine
+Alt ← →      one octave                  H       hear the track
+Shift arrows select                      P       piano roll
+Cmd C X V    copy, cut, paste            B       browse 150 sounds
+Cmd A        select the track            V       knobs, LFOs, envelopes
+Delete       erase                       W       load a WAV
+PgUp PgDn    32 steps back, on           U  R    undo, redo
+[ ]          other pattern               F1 F2   help, theme
+D            duplicate the pattern
+L            lock: knobs change the step
 
-<span class="cf-h">WHAT A STEP SHOWS</span>                    <span class="cf-h">OTHER BOXES</span>
-▂▂ ▅▅ ██     velocity                Tab     next box
-██³          three hits in one step  Arrows  choose, change
-██━██        tied                    Drag    change
-?█           chance or condition     Two clicks: the default
+<span class="cf-h">WHAT A STEP SHOWS</span>                        <span class="cf-h">OTHER BOXES</span>
+▂▂ ▅▅ ██     velocity                    Tab     next box
+██³          three hits in one step      Arrows  choose, change
+██━██        tied                        Drag    change
+?█           chance or condition         Two clicks: the default
 ‹█ ›█        early, late
-██*          has locked knobs        Work is saved as you go.
+██*          has locked knobs            Work is saved as you go.
 ---
 ::center <button data-tui="button" data-hotkey="o" data-default data-cancel data-tui-close>OK</button>
 </pre>

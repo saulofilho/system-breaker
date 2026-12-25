@@ -91,8 +91,8 @@ project store, undo       <--  mixer, effects                   analysis: hits, 
 
 The original stays as it is. Phase 1 took the ladder, the state-variable filter, the parameter generator, the WASM
 build without a runtime and the native against WASM test, rewritten without libm so both builds match bit by bit.
-To come, in their phases: wavetable, harmonic, granular, modal, comb and formant filters, inserts, reverb and delay. New work: the multitrack engine, voice stealing across tracks, drums, FM, chip, supersaw,
-keys, ensemble, mixer, sidechain, patterns, song.
+Phase 3 wrote its ten engines new, without libm. To come, in their phases: inserts, reverb and delay, mixer, sidechain,
+song.
 
 ### Does it fit in the CPU? Measured before phase 1
 
@@ -126,7 +126,10 @@ Each phase ends usable, with tests green and the README updated.
    (`tests/sequencer.test.mjs`; the screen is checked by `tools/ui.mjs`).*
 3. **All the engines.** FM, wavetable, harmonic, modal, supersaw, keys, ensemble, percussion, granular, chip. Synth
    panel, LFOs, envelopes, preset browser, 150 presets of our own.
-   *Done when:* no engine is over its share of the budget, all presets are level-matched and none clips.
+   *Done when:* no engine is over its share of the budget, all presets are level-matched and none clips. *Done 2026-12-25: 16 tracks on one
+   engine with everything ringing and 4 modulators take at most 14 % p99 (harmonic) of the audio time, for a share of
+   40 % (`tools/load.mjs`, M2 Pro, in Node). Presets sit within 1 dB of each other, except those with
+   sharp peaks (mostly drums and plucks), which a peak limit holds lower (`tests/presets.test.mjs`). Not yet judged by ear.*
 4. **The mixer.** EQ, drive, chorus, sends, sidechain, tape, limiter, meters.
    *Done when:* the limiter holds -1 dBFS on every demo.
 5. **GENERATE.** Ten styles as rules plus a seed: house, techno, hypnotic, acid, minimal, electro, breaks, trance, chip,

@@ -7,21 +7,21 @@ ifeq ($(shell uname),Darwin)
   SDK := $(shell xcrun --show-sdk-path 2>/dev/null)
   CXXFLAGS += -stdlib++-isystem $(SDK)/usr/include/c++/v1
 endif
-HDRS := core/studio.h core/maths.h core/params.gen.h
+HDRS := core/osc.h core/studio.h core/maths.h core/params.gen.h
 WASM := docs/wasm/breaker.wasm
 
 .PHONY: all test wasm clean
 all: wasm test
 core/params.gen.h: docs/js/params.json tools/gen_params.py
 	python3 tools/gen_params.py
-build/render: tests/render.cpp core/studio.cpp $(HDRS)
+build/render: tests/render.cpp core/studio.cpp core/synths.cpp $(HDRS)
 	@mkdir -p build
-	$(CXX) $(CXXFLAGS) -o $@ tests/render.cpp core/studio.cpp
+	$(CXX) $(CXXFLAGS) -o $@ tests/render.cpp core/studio.cpp core/synths.cpp
 wasm: $(WASM)
-$(WASM): core/studio.cpp core/wasm_api.cpp $(HDRS)
+$(WASM): core/studio.cpp core/synths.cpp core/wasm_api.cpp $(HDRS)
 	@mkdir -p docs/wasm
 	$(EMCC) -std=c++17 -O3 -ffp-contract=off -Icore -fno-exceptions -fno-rtti -sSTANDALONE_WASM --no-entry \
-	  -sINITIAL_MEMORY=50331648 -sSTACK_SIZE=131072 -o $@ core/studio.cpp core/wasm_api.cpp
+	  -sINITIAL_MEMORY=50331648 -sSTACK_SIZE=131072 -o $@ core/studio.cpp core/synths.cpp core/wasm_api.cpp
 test: build/render $(WASM)
 	node tests/script.mjs build/script.txt
 	./build/render build/script.txt build/native.f32
