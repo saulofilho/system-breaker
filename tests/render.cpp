@@ -8,7 +8,7 @@ int main(int argc, char** argv) {
     FILE* in = std::fopen(argv[1], "r"); FILE* out = std::fopen(argv[2], "wb");
     if (!in || !out) return 2;
     g.init(48000.f);
-    char op[16]; double a[5]; float l[sb::kBlock], r[sb::kBlock];
+    char op[16]; double a[14]; float l[sb::kBlock], r[sb::kBlock];
     auto get = [&](int n) { for (int i = 0; i < n; ++i) if (std::fscanf(in, "%lf", &a[i]) != 1) return false; return true; };
     while (std::fscanf(in, "%15s", op) == 1) {
         if (!std::strcmp(op, "play")) g.play();
@@ -16,7 +16,17 @@ int main(int argc, char** argv) {
         else if (op[0] == 'e' && get(2)) g.setEngine(int(a[0]), int(a[1]));
         else if (op[0] == 'p' && get(3)) g.setParam(int(a[0]), int(a[1]), float(a[2]));
         else if (op[0] == 'm' && get(5)) g.setMix(int(a[0]), float(a[1]), float(a[2]), a[3] != 0, a[4] != 0);
-        else if (op[0] == 's' && get(5)) g.setStep(int(a[0]), int(a[1]), a[2] != 0, float(a[3]), float(a[4]));
+        else if (op[0] == 's' && get(14)) {
+            sb::Step x; x.count = uint8_t(a[3]); for (int i = 0; i < 4; ++i) x.note[i] = uint8_t(a[4 + i]);
+            x.vel = float(a[8]); x.tie = a[9] != 0; x.chance = uint8_t(a[10]); x.cond = uint8_t(a[11]); x.ratchet = uint8_t(a[12]); x.micro = float(a[13]);
+            g.setStep(int(a[0]), int(a[1]), int(a[2]), x);
+        }
+        else if (op[0] == 'l' && get(5)) g.addLock(int(a[0]), int(a[1]), int(a[2]), int(a[3]), float(a[4]));
+        else if (op[0] == 'n' && get(3)) g.setLength(int(a[0]), int(a[1]), int(a[2]));
+        else if (op[0] == 'r' && get(4)) g.setArp(int(a[0]), int(a[1]), float(a[2]), int(a[3]));
+        else if (op[0] == 'c' && get(1)) g.setPattern(int(a[0]));
+        else if (op[0] == 'f' && get(1)) g.setFill(a[0] != 0);
+        else if (op[0] == 'q' && get(1)) g.setSeed(uint32_t(a[0]));
         else if (op[0] == 't' && get(1)) g.setTempo(float(a[0]));
         else if (op[0] == 'g' && get(3)) g.trigger(int(a[0]), float(a[1]), float(a[2]));
         else if (op[0] == 'a' && get(3)) { float* d = g.sampleBegin(int(a[0])); for (int i = 0; i < int(a[1]); ++i) d[i] = float(double((i * 7919) % 2000) / 1000.0 - 1.0); g.sampleEnd(int(a[0]), int(a[1]), float(a[2])); }

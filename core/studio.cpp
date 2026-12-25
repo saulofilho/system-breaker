@@ -19,8 +19,9 @@ void Studio::init(float sampleRate) {
     smooth_ = 1.f - pow2(-1.f / (.004f * sr_));  // mixer moves settle in a few ms
     for (int k = 0; k < kTracks; ++k) { tracks_[k] = Track{}; tracks_[k].sample = gPool[k]; setEngine(k, 0); }
     for (Voice& v : voices_) v = Voice{};
-    length_ = 32; age_ = 0; fired_ = 0;
-    playing_ = false; lastStep_ = -1;
+    for (int p = 0; p < kPatterns; ++p) clearPattern(p);
+    age_ = 0; fired_ = 0; queued_ = 0; pattern_ = shown_ = 0; nextPattern_ = -1;
+    playing_ = fill_ = false; lastStep_ = -1; seed_ = 1;
     setTempo(128.f);
 }
 void Studio::setEngine(int k, int e) {
@@ -39,56 +40,176 @@ void Studio::setMix(int k, float level, float pan, bool mute, bool solo) {
     Track& t = tracks_[k];
     t.level = clampf(level, 0.f, 1.f); t.pan = clampf(pan, 0.f, 1.f); t.mute = mute; t.solo = solo;
 }
-void Studio::setStep(int k, int s, bool on, float vel, float note) {
-    if (k < 0 || k >= kTracks || s < 0 || s >= kMaxSteps) return;
-    tracks_[k].steps[s] = Step{on, clampf(vel, 0.f, 1.f), clampf(note, 0.f, 127.f)};
+void Studio::setStep(int p, int k, int s, const Step& x) {
+    if (p < 0 || p >= kPatterns || k < 0 || k >= kTracks || s < 0 || s >= kMaxSteps) return;
+    Step& d = steps_[p][k][s];
+    d = x;
+    if (d.count > kNotes) d.count = kNotes;
+    for (uint8_t& n : d.note) if (n > 127) n = 127;
+    if (d.chance > 100) d.chance = 100;
+    if (d.ratchet < 1) d.ratchet = 1;
+    if (d.ratchet > 8) d.ratchet = 8;
+    if (d.cond > 72 || (d.cond > 2 && d.cond < 17)) d.cond = 0;
+    d.vel = d.vel == d.vel ? clampf(d.vel, 0.f, 1.f) : .85f; d.micro = d.micro == d.micro ? clampf(d.micro, -.5f, .5f) : 0.f;
+    d.locks.n = 0;
 }
-void Studio::setLength(int n) { length_ = n < 1 ? 1 : (n > kMaxSteps ? kMaxSteps : n); }
+void Studio::addLock(int p, int k, int s, int index, float value) {
+    if (p < 0 || p >= kPatterns || k < 0 || k >= kTracks || s < 0 || s >= kMaxSteps || index < 0 || index >= kParams || !(value == value)) return;
+    Locks& l = steps_[p][k][s].locks;
+    if (l.n < kLocks) { l.index[l.n] = uint8_t(index); l.value[l.n++] = value; }
+}
+void Studio::setLength(int p, int k, int n) {
+    if (p < 0 || p >= kPatterns || k < 0 || k >= kTracks) return;
+    length_[p][k] = uint8_t(n < 1 ? 1 : (n > kMaxSteps ? kMaxSteps : n));
+}
+void Studio::clearPattern(int p) {
+    if (p < 0 || p >= kPatterns) return;
+    for (int k = 0; k < kTracks; ++k) { length_[p][k] = 32; for (Step& s : steps_[p][k]) s = Step{}; }
+}
+void Studio::setPattern(int p) {
+    if (p < 0 || p >= kPatterns) return;
+    if (playing_) nextPattern_ = p; else { pattern_ = shown_ = p; nextPattern_ = -1; }
+}
+void Studio::setArp(int k, int mode, float every, int octaves) {
+    if (k < 0 || k >= kTracks || !(every == every)) return;
+    Track& t = tracks_[k];
+    t.arp = mode < 0 || mode > 5 ? 0 : mode; t.arpEvery = clampf(every, .25f, 16.f); t.octaves = octaves < 1 ? 1 : (octaves > 4 ? 4 : octaves);
+}
 void Studio::setTempo(float bpm) {
+    if (!(bpm == bpm)) return;
     bpm_ = clampf(bpm, 40.f, 240.f);
-    const double len = double(sr_) * 60.0 / double(bpm_) / 4.0;
-    if (playing_ && count_ > 0) {  // keep the place inside the current step, then count from here
-        const double left = (double(count_) * stepLen_ - double(clock_)) / stepLen_;
-        base_ += count_ - 1; count_ = 1;
-        clock_ = int64_t((1.0 - left) * len);
-    }
-    stepLen_ = len;
+    if (playing_ && clock_ > 0) { pos0_ += (double(clock_) - clock0_) / stepLen_; clock0_ = double(clock_); }  // count from here on
+    stepLen_ = double(sr_) * 60.0 / double(bpm_) / 4.0;
 }
-void Studio::play() { clock_ = 0; count_ = 0; base_ = 0; playing_ = true; }
-void Studio::stop() { playing_ = false; lastStep_ = -1; for (Voice& v : voices_) if (v.on) release(v); }
+void Studio::play() {
+    clock_ = next_ = start_ = 0; clock0_ = pos0_ = 0; queued_ = 0; playing_ = true;
+    if (nextPattern_ >= 0) { pattern_ = nextPattern_; nextPattern_ = -1; }
+    for (Track& t : tracks_) t.heldCount = 0;
+}
+void Studio::stop() {
+    playing_ = false; lastStep_ = -1; queued_ = 0;
+    if (nextPattern_ >= 0) { pattern_ = shown_ = nextPattern_; nextPattern_ = -1; }
+    for (Voice& v : voices_) if (v.on) release(v);
+}
 void Studio::release(Voice& v) { if (v.fadeStep == 0.f) v.fadeStep = 1.f / (.002f * sr_); }
 int Studio::activeVoices() const { int n = 0; for (const Voice& v : voices_) n += v.on && v.fadeStep == 0.f; return n; }
 
 void Studio::trigger(int k, float vel, float note) {
-    if (k < 0 || k >= kTracks) return;
+    if (k < 0 || k >= kTracks || !(vel == vel) || !(note == note)) return;
+    const uint8_t n = uint8_t(clampf(note, 0.f, 127.f) + .5f);
+    hit(k, clampf(vel, 0.f, 1.f), &n, 1, 0, nullptr);
+}
+// A new attack, one note or a chord. Analog lets up to 4 voices ring; the others cut their last hit.
+void Studio::hit(int k, float vel, const uint8_t* note, int count, int hold, const Locks* locks) {
     Track& t = tracks_[k];
     if (t.engine == kSampler && t.sampleLen < 2) return;
-    // Room on the track (analog rings up to 4 voices, the others 1), then in the pool.
+    if (t.engine != kAnalog) for (Voice& v : voices_) if (v.on && v.track == k) release(v);
+    t.hit = ++age_;
+    for (int i = 0; i < count; ++i) spawn(k, vel, note[i], i, hold, locks);
+}
+void Studio::spawn(int k, float vel, int note, int index, int hold, const Locks* locks) {
+    const Track& t = tracks_[k];
     auto trim = [&](int limit, bool all) {
         int n = 0; Voice* old = nullptr;
         for (Voice& v : voices_) if (v.on && v.fadeStep == 0.f && (all || v.track == k)) { ++n; if (!old || v.age < old->age) old = &v; }
         if (n >= limit) release(*old);
     };
-    trim(t.engine == kAnalog ? 4 : 1, false);
+    trim(kNotes, false);
     trim(kVoices, true);
     Voice* slot = nullptr;
     for (Voice& v : voices_) if (!v.on) { slot = &v; break; }
     if (!slot) for (Voice& v : voices_) if (!slot || v.fade < slot->fade) slot = &v;  // the one closest to silence
     *slot = Voice{};
     Voice& v = *slot;
-    v.on = true; v.track = k; v.engine = t.engine; v.age = ++age_; v.vel = vel; v.note = note; v.hz = midiHz(note);
+    v.on = true; v.track = k; v.engine = t.engine; v.age = ++age_; v.hit = t.hit; v.index = index; v.hold = hold;
+    v.vel = vel; v.note = v.target = float(note); v.hz = midiHz(v.note);
+    if (locks) v.locks = *locks;
     v.rnd.s = 0x9E3779B9u * (v.age + 1u) | 1u;
     v.env = v.env2 = 1.f; v.cut = -1.f;
     if (t.engine == kAnalog || t.engine == kSampler) { v.env = 0.f; v.rising = true; }
     if (t.engine == kAnalog) { v.ph[1] = .37f; v.ph[2] = .11f; }
     if (t.engine == kHat) for (int i = 0; i < 6; ++i) v.ph[i] = .5f * (v.rnd.next() + 1.f) * .999f;
-    if (t.engine == kSampler) v.pos = double(clampf(t.p[p_sampler::start], 0.f, .999f)) * t.sampleLen;
+    if (t.engine == kSampler) {
+        float from = t.p[p_sampler::start];
+        for (int i = 0; i < v.locks.n; ++i) if (v.locks.index[i] == p_sampler::start) from = v.locks.value[i];
+        v.pos = double(clampf(from, 0.f, .999f)) * t.sampleLen;
+    }
 }
 
-void Studio::fire() {
-    const int s = int((base_ + count_) % length_);
-    ++count_; ++fired_; lastStep_ = s;
-    for (int k = 0; k < kTracks; ++k) { const Step& st = tracks_[k].steps[s]; if (st.on) trigger(k, st.vel, st.note); }
+float Studio::luck(uint32_t a, uint32_t b) const {
+    uint32_t x = seed_ * 0x9E3779B9u ^ a * 0x85EBCA6Bu ^ b * 0xC2B2AE35u;
+    x ^= x >> 16; x *= 0x7FEB352Du; x ^= x >> 15; x *= 0x846CA68Bu; x ^= x >> 16;
+    return float(x >> 8) * (1.f / 16777216.f);
+}
+void Studio::push(const Event& e) {
+    if (queued_ >= int(sizeof queue_ / sizeof queue_[0])) return;
+    int i = queued_++;
+    for (; i > 0 && queue_[i - 1].pos > e.pos; --i) queue_[i] = queue_[i - 1];
+    queue_[i] = e;
+}
+// Decides everything step n will play. Runs half a step early, the most a step can be moved forward in time.
+void Studio::plan(int64_t n) {
+    if (nextPattern_ >= 0 && (n - start_) % kBar == 0) { pattern_ = nextPattern_; nextPattern_ = -1; start_ = n; }
+    Event g; g.pos = double(n); g.step = int(n - start_); g.pattern = pattern_; push(g);
+    for (int k = 0; k < kTracks; ++k) {
+        Track& t = tracks_[k];
+        const int len = length_[pattern_][k];
+        const int64_t in = n - start_, pass = in / len;
+        const Step* row = steps_[pattern_][k];
+        const Step& s = row[in % len];
+        bool go = s.count > 0;
+        if (s.cond == 1) go = go && fill_;
+        else if (s.cond == 2) go = go && !fill_;
+        else if (s.cond > 2) go = go && pass % ((s.cond - 1) / 8) == (s.cond - 1) % 8;
+        if (go && s.chance < 100) go = luck(uint32_t(k), uint32_t(n)) * 100.f < float(s.chance);
+        if (!go) { t.heldCount = 0; continue; }
+        Event e; e.track = k; e.count = s.count; e.vel = s.vel; e.locks = s.locks;
+        for (int i = 0; i < kNotes; ++i) e.note[i] = s.note[i];
+        const double at = double(n) + double(s.micro);
+        if (t.arp) {
+            if (!s.tie || !t.heldCount) t.heldAt = n;
+            t.heldCount = s.count;
+            for (int i = 0; i < s.count; ++i) {  // low to high, unless played as written
+                int j = i; const uint8_t x = s.note[i];
+                if (t.arp != 5) for (; j > 0 && t.held[j - 1] > x; --j) t.held[j] = t.held[j - 1];
+                t.held[j] = x;
+            }
+            const int all = s.count * t.octaves, turn = t.arp == 3 && all > 1 ? 2 * all - 2 : all;
+            const double every = double(t.arpEvery) > .66 && double(t.arpEvery) < .67 ? 2.0 / 3.0 : (double(t.arpEvery) > 1.33 && double(t.arpEvery) < 1.34 ? 4.0 / 3.0 : double(t.arpEvery)), gone = double(n - t.heldAt);
+            int64_t i = int64_t(gone / every);
+            while (double(i) * every < gone - 1e-6) ++i;
+            for (; double(i) * every < gone + 1.0 - 1e-6; ++i) {
+                int j = int(i % turn);
+                if (t.arp == 2) j = all - 1 - j;
+                else if (t.arp == 3 && j >= all) j = 2 * all - 2 - j;
+                else if (t.arp == 4) j = int(luck(uint32_t(k) + 64u, uint32_t(t.heldAt * 64 + i)) * float(all));
+                const int note = t.held[j % s.count] + 12 * (j / s.count);
+                e.count = 1; e.note[0] = uint8_t(note > 127 ? 127 : note); e.tie = false; e.pos = at + double(i) * every - gone;
+                push(e);
+            }
+            continue;
+        }
+        const Step& after = row[(in + 1) % len];
+        for (int j = 0; j < s.ratchet; ++j) {
+            e.tie = s.tie && j == 0; e.pos = at + double(j) / double(s.ratchet);
+            e.hold = j == s.ratchet - 1 && after.count && after.tie ? float(double(n + 1) + double(after.micro) - e.pos) : 0.f;
+            push(e);
+        }
+    }
+}
+void Studio::fire(const Event& e) {
+    if (e.track < 0) { lastStep_ = e.step; shown_ = e.pattern; ++fired_; return; }
+    Track& t = tracks_[e.track];
+    const int hold = e.hold > 0.f ? int(double(e.hold) * stepLen_) + 2 : 0;
+    Voice* mine[kNotes] = {}; bool any = false;
+    if (e.tie) for (Voice& v : voices_) if (v.on && v.fadeStep == 0.f && v.track == e.track && v.engine == t.engine && v.hit == t.hit) { mine[v.index] = &v; any = true; }
+    if (!any) { hit(e.track, e.vel, e.note, e.count, hold, &e.locks); return; }
+    for (int i = 0; i < kNotes; ++i) {
+        Voice* v = mine[i];
+        if (i >= e.count) { if (v) release(*v); continue; }
+        if (!v) { spawn(e.track, e.vel, e.note[i], i, hold, &e.locks); continue; }
+        v->target = float(e.note[i]); v->glide = (v->target - v->note) / (.06f * sr_); v->hold = hold; v->locks = e.locks;
+    }
 }
 
 float* Studio::sampleBegin(int k) {
@@ -103,10 +224,22 @@ void Studio::sampleEnd(int k, int len, float rate) {
     tracks_[k].sampleRate = clampf(rate, 4000.f, 192000.f);
 }
 
-// Adds n samples of one voice to its track's bus.
+// Adds n samples of one voice to its track's bus. A glide moves the pitch every 32 samples.
 void Studio::render(Voice& v, float* out, int n) {
+    while (v.glide != 0.f && n > 0 && v.on) {
+        const int m = n < 32 ? n : 32;
+        v.note += v.glide * float(m);
+        if ((v.glide > 0.f) == (v.note >= v.target)) { v.note = v.target; v.glide = 0.f; }
+        v.hz = midiHz(v.note);
+        voice(v, out, m); out += m; n -= m;
+    }
+    if (n > 0 && v.on) voice(v, out, n);
+}
+void Studio::voice(Voice& v, float* out, int n) {
     const Track& t = tracks_[v.track];
-    const float* p = t.p;
+    float p[kParams];
+    for (int i = 0; i < kParams; ++i) p[i] = t.p[i];
+    if (v.engine == t.engine) for (int i = 0; i < v.locks.n; ++i) { const ParamInfo& q = kInfo[v.engine][v.locks.index[i]]; p[v.locks.index[i]] = clampf(v.locks.value[i], q.min, q.max); }
     const float vol = v.vel * v.vel;
     float buf[kBlock];
     bool done = false;
@@ -120,7 +253,8 @@ void Studio::render(Voice& v, float* out, int n) {
                 const float s = softClip(sin1(v.ph[0]) * v.env * k * .9f) * norm;
                 buf[i] = s + v.rnd.next() * ck * v.amp;
                 if (v.t++ == 0) v.amp = 1.f;
-                v.env *= d; v.env2 *= dp; v.amp *= dc;
+                if (v.hold > 0) --v.hold; else v.env *= d;
+                v.env2 *= dp; v.amp *= dc;
             }
             done = v.env < 1e-4f;
             break;
@@ -186,7 +320,8 @@ void Studio::render(Voice& v, float* out, int n) {
                 const float x = sq ? square(v.ph[0], dph) * .7f : saw(v.ph[0], dph);
                 const float up = v.t < 64 ? float(v.t) * (1.f / 64.f) : 1.f;
                 buf[i] = softClip(v.lad.tick(x * .8f) * k) * norm * v.env * up * 1.25f * (1.f + acc * .4f);
-                v.env *= da; v.env2 *= d; ++v.t;
+                if (v.hold > 0) --v.hold; else v.env *= da;
+                v.env2 *= d; ++v.t;
             }
             done = v.env < 1e-4f;
             break;
@@ -203,7 +338,8 @@ void Studio::render(Voice& v, float* out, int n) {
                 const float s = saw(v.ph[0], a) + saw(v.ph[1], b), r = square(v.ph[0], a) + square(v.ph[1], b);
                 v.f1.tick(((s + (r * .7f - s) * p[wave]) * .5f + sin1(v.ph[2]) * p[sub]) * .5f);
                 buf[i] = softClip(v.f1.lp) * v.env * 2.f;
-                if (v.rising) { v.env += up; if (v.env >= 1.f) { v.env = 1.f; v.rising = false; } } else v.env *= da;
+                if (v.rising) { v.env += up; if (v.env >= 1.f) { v.env = 1.f; v.rising = false; } } else if (v.hold <= 0) v.env *= da;
+                if (v.hold > 0) --v.hold;
                 ++v.t;
             }
             done = !v.rising && v.env < 1e-4f;
@@ -227,7 +363,8 @@ void Studio::render(Voice& v, float* out, int n) {
                 if (!loops) { const double left = (to - v.pos) / inc; if (left < 64.0) x *= float(left) * (1.f / 64.f); }  // no click at END
                 v.f1.tick(x);
                 buf[i] = (p[tone] >= 17999.f ? x : v.f1.lp) * v.env;
-                if (v.rising) { v.env += up; if (v.env >= 1.f) { v.env = 1.f; v.rising = false; } } else v.env *= d;
+                if (v.rising) { v.env += up; if (v.env >= 1.f) { v.env = 1.f; v.rising = false; } } else if (v.hold <= 0) v.env *= d;
+                if (v.hold > 0) --v.hold;
                 v.pos += inc;
             }
             done = done || (!v.rising && v.env < 1e-4f);
@@ -275,9 +412,19 @@ void Studio::process(float* l, float* r, int n) {
     while (done < n) {
         int run = n - done;
         if (playing_) {
-            const int64_t due = int64_t(double(count_) * stepLen_ + .5);  // the exact sample of the next step
-            if (clock_ >= due) { fire(); stepOffset_ = done; continue; }
-            if (due - clock_ < run) run = int(due - clock_);
+            const int64_t look = next_ == 0 ? 0 : sampleOf(double(next_) - .5);
+            if (clock_ >= look) { plan(next_++); continue; }
+            if (look - clock_ < run) run = int(look - clock_);
+            if (queued_) {
+                const int64_t due = sampleOf(queue_[0].pos);  // the exact sample of the next thing to play
+                if (clock_ >= due) {
+                    const Event e = queue_[0];
+                    --queued_; for (int i = 0; i < queued_; ++i) queue_[i] = queue_[i + 1];
+                    if (e.track < 0) stepOffset_ = done;
+                    fire(e); continue;
+                }
+                if (due - clock_ < run) run = int(due - clock_);
+            }
         }
         segment(l + done, r + done, run);
         done += run;

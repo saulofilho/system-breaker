@@ -6,8 +6,20 @@ API void sb_init(float sr) { g.init(sr); }
 API void sb_engine(int k, int e) { g.setEngine(k, e); }
 API void sb_param(int k, int i, float v) { g.setParam(k, i, v); }
 API void sb_mix(int k, float level, float pan, int mute, int solo) { g.setMix(k, level, pan, mute != 0, solo != 0); }
-API void sb_step(int k, int s, int on, float vel, float note) { g.setStep(k, s, on != 0, vel, note); }
-API void sb_length(int n) { g.setLength(n); }
+API void sb_step(int p, int k, int s, int count, int a, int b, int c, int d, float vel, int tie, int chance, int cond, int ratchet, float micro) {
+    sb::Step x; auto u = [](int v) { return uint8_t(v < 0 ? 0 : (v > 255 ? 255 : v)); };
+    x.count = u(count); x.note[0] = u(a); x.note[1] = u(b); x.note[2] = u(c); x.note[3] = u(d);
+    x.vel = vel; x.tie = tie != 0; x.chance = u(chance); x.cond = u(cond); x.ratchet = u(ratchet); x.micro = micro;
+    g.setStep(p, k, s, x);
+}
+API void sb_lock(int p, int k, int s, int index, float v) { g.addLock(p, k, s, index, v); }
+API void sb_length(int p, int k, int n) { g.setLength(p, k, n); }
+API void sb_clear(int p) { g.clearPattern(p); }
+API void sb_pattern(int p) { g.setPattern(p); }
+API void sb_arp(int k, int mode, float every, int octaves) { g.setArp(k, mode, every, octaves); }
+API void sb_fill(int on) { g.setFill(on != 0); }
+API void sb_seed(unsigned s) { g.setSeed(s); }
+API int sb_pattern_now() { return g.pattern(); }
 API void sb_tempo(float bpm) { g.setTempo(bpm); }
 API void sb_play() { g.play(); }
 API void sb_stop() { g.stop(); }

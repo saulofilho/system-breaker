@@ -1,29 +1,44 @@
 // The project: plain data, changed only through History.edit, so undo, autosave and the core stay in step.
-export const VERSION = 1, TRACKS = 16, STEPS = 32;
+// A step is null, or {v: velocity, n: [notes]} and, only when set: tie, ch (chance %), when, r (ratchet), m (timing, % of a step), l (locks, {parameter: value}).
+export const VERSION = 2, TRACKS = 16, PATTERNS = 64, STEPS = 32, MAX_STEPS = 128, NOTES = 4, LOCKS = 4;
+export const WHEN = ["always", "fill", "no fill", ...[2, 3, 4, 8].flatMap((b) => Array.from({ length: b }, (_, a) => `${a + 1}:${b}`))];
+export const ARP = { modes: ["off", "up", "down", "up+down", "random", "as written"], every: [["1/4", 4], ["1/8", 2], ["1/8T", 4 / 3], ["1/16", 1], ["1/16T", 2 / 3], ["1/32", 0.5], ["1/64", 0.25]] };
+export const SCALES = [["chromatic", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]], ["major", [0, 2, 4, 5, 7, 9, 11]], ["minor", [0, 2, 3, 5, 7, 8, 10]], ["dorian", [0, 2, 3, 5, 7, 9, 10]], ["phrygian", [0, 1, 3, 5, 7, 8, 10]], ["harm. minor", [0, 2, 3, 5, 7, 8, 11]], ["minor penta", [0, 3, 5, 7, 10]], ["major penta", [0, 2, 4, 7, 9]], ["blues", [0, 3, 5, 6, 7, 10]]];
 export const defaults = (eng) => Object.fromEntries(eng.params.map((p) => [p.id, p.def]));
+export const emptyPattern = () => ({ len: Array(TRACKS).fill(STEPS), steps: Array.from({ length: TRACKS }, () => Array(MAX_STEPS).fill(null)) });
 export function blank(engines) {
-  return { v: VERSION, bpm: 128, tracks: Array.from({ length: TRACKS }, (_, k) => ({ name: "TRACK " + (k + 1), short: "T" + String(k + 1).padStart(2, "0"), fam: 0, engine: "kick", p: defaults(engines[0]), level: 0.8, pan: 0.5, mute: false, solo: false, sample: null, steps: Array(STEPS).fill(null) })) };
+  return { v: VERSION, bpm: 128, root: 0, scale: 0, pats: Array.from({ length: PATTERNS }, (_, i) => (i ? null : emptyPattern())),
+    tracks: Array.from({ length: TRACKS }, (_, k) => ({ name: "TRACK " + (k + 1), short: "T" + String(k + 1).padStart(2, "0"), fam: 0, engine: "kick", p: defaults(engines[0]), level: 0.8, pan: 0.5, mute: false, solo: false, sample: null, arp: 0, every: 3, oct: 1 })) };
 }
 
-// migrations[n] turns a version n project into version n + 1. Version 1 is the first.
-const migrations = {};
-const num = (x, lo, hi, d) => (Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d);
+// migrations[n] turns a version n project into version n + 1.
+const migrations = {
+  1: (p) => ({ ...p, v: 2, pats: [{ len: Array(TRACKS).fill(STEPS), steps: p.tracks.map((t) => (Array.isArray(t?.steps) ? t.steps.map((c) => c && { v: c.v, n: [c.n] }) : [])) }] }),
+};
+const num = (x, lo, hi, d) => (Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d), int = (x, lo, hi, d) => Math.round(num(x, lo, hi, d));
+function cleanStep(c, eng) {
+  if (!c || typeof c !== "object") return null; const n = [...new Set((Array.isArray(c.n) ? c.n : []).filter(Number.isFinite).map((x) => int(x, 0, 127, 60)))].slice(0, NOTES), o = { v: num(c.v, 0, 1, 0.85), n: n.length ? n : [eng.note] };
+  if (c.tie) o.tie = true; if (Number.isFinite(c.ch) && c.ch < 100) o.ch = int(c.ch, 0, 100, 100); if (WHEN.indexOf(c.when) > 0) o.when = c.when;
+  if (c.r > 1) o.r = int(c.r, 1, 8, 1); if (Number.isFinite(c.m) && c.m) o.m = int(c.m, -50, 50, 0);
+  const l = eng.params.filter((q) => Number.isFinite(c.l?.[q.id])).slice(0, LOCKS).map((q) => [q.id, num(c.l[q.id], q.min, q.max, q.def)]); if (l.length) o.l = Object.fromEntries(l); return o;
+}
 /** Brings any saved project to the current version and repairs values out of range. Throws if it is not a project. */
 export function load(raw, engines) {
   let p = structuredClone(raw);
   if (!p || !Number.isInteger(p.v) || !Array.isArray(p.tracks)) throw new Error("not a project");
   if (p.v > VERSION) throw new Error("made by a newer version");
-  while (p.v < VERSION) { p = migrations[p.v](p); }
-  const out = blank(engines); out.bpm = num(p.bpm, 40, 240, 128);
+  while (p.v < VERSION) { if (!migrations[p.v]) throw new Error("not a project"); p = migrations[p.v](p); }
+  const out = blank(engines); out.bpm = num(p.bpm, 40, 240, 128); out.root = int(p.root, 0, 11, 0); out.scale = int(p.scale, 0, SCALES.length - 1, 0);
+  const engs = out.tracks.map((_, k) => engines.find((e) => e.id === p.tracks[k]?.engine) ?? engines[0]);
   out.tracks = out.tracks.map((d, k) => {
-    const t = p.tracks[k]; if (!t) return d;
-    const eng = engines.find((e) => e.id === t.engine) ?? engines[0];
-    return { name: String(t.name ?? d.name).slice(0, 8), short: String(t.short ?? d.short).slice(0, 3), fam: num(t.fam, 0, 3, 0) | 0, engine: eng.id, p: Object.fromEntries(eng.params.map((q) => [q.id, num(t.p?.[q.id], q.min, q.max, q.def)])),
-      level: num(t.level, 0, 1, 0.8), pan: num(t.pan, 0, 1, 0.5), mute: !!t.mute, solo: !!t.solo, sample: typeof t.sample === "string" ? t.sample : null,
-      steps: d.steps.map((_, s) => { const c = t.steps?.[s]; return c ? { v: num(c.v, 0, 1, 0.85), n: num(c.n, 0, 127, eng.note) } : null; }) };
+    const t = p.tracks[k], eng = engs[k]; if (!t) return d;
+    return { name: String(t.name ?? d.name).slice(0, 8), short: String(t.short ?? d.short).slice(0, 3), fam: int(t.fam, 0, 3, 0), engine: eng.id, p: Object.fromEntries(eng.params.map((q) => [q.id, num(t.p?.[q.id], q.min, q.max, q.def)])),
+      level: num(t.level, 0, 1, 0.8), pan: num(t.pan, 0, 1, 0.5), mute: !!t.mute, solo: !!t.solo, sample: typeof t.sample === "string" ? t.sample : null, arp: int(t.arp, 0, ARP.modes.length - 1, 0), every: int(t.every, 0, ARP.every.length - 1, 3), oct: int(t.oct, 1, 4, 1) };
   });
+  out.pats = out.pats.map((d, i) => { const q = p.pats?.[i]; return q && typeof q === "object" ? { len: engs.map((_, k) => int(q.len?.[k], 1, MAX_STEPS, STEPS)), steps: engs.map((e, k) => Array.from({ length: MAX_STEPS }, (_, s) => cleanStep(q.steps?.[k]?.[s], e))) } : d; });
   return out;
 }
+export const isEmpty = (pat) => !pat || pat.steps.every((t) => t.every((c) => !c));
 
 const get = (o, path) => path.reduce((x, k) => x[k], o);
 const put = (o, path, v) => { get(o, path.slice(0, -1))[path.at(-1)] = v; };
@@ -31,12 +46,13 @@ const put = (o, path, v) => { get(o, path.slice(0, -1))[path.at(-1)] = v; };
 export class History {
   constructor(project, onChange, max = 2000) { this.p = project; this.on = onChange; this.max = max; this.done = []; this.undone = []; }
   edit(label, changes, merge = null) {
-    changes = changes.filter(([path, v]) => get(this.p, path) !== v); if (!changes.length) return;
-    const list = changes.map(([path, to]) => ({ path, from: get(this.p, path), to })), top = this.done.at(-1);
+    const list = [], top = this.done.at(-1);                      // one at a time: a later change may live inside an earlier one
+    for (const [path, to] of changes) { const from = get(this.p, path); if (from === to) continue; put(this.p, path, to); list.push({ path, from, to }); }
+    if (!list.length) return;
     if (merge !== null && top?.merge === merge && !this.undone.length) {
       for (const c of list) { const same = top.list.find((x) => x.path.join() === c.path.join()); same ? (same.to = c.to) : top.list.push(c); } top.label = label;
     } else { this.done.push({ label, list, merge }); if (this.done.length > this.max) this.done.shift(); }
-    this.undone = []; for (const c of list) { put(this.p, c.path, c.to); this.on(c.path); }
+    this.undone = []; for (const c of list) this.on(c.path);
   }
   undo() { const e = this.done.pop(); if (!e) return null; for (const c of [...e.list].reverse()) { put(this.p, c.path, c.from); this.on(c.path); } this.undone.push(e); e.merge = null; return e.label; }
   redo() { const e = this.undone.pop(); if (!e) return null; for (const c of e.list) { put(this.p, c.path, c.to); this.on(c.path); } this.done.push(e); return e.label; }
@@ -47,6 +63,8 @@ const open = () => new Promise((ok, no) => { const r = indexedDB.open("system-br
 async function tx(stores, mode, f) { const db = await open(); try { return await new Promise((ok, no) => { const t = db.transaction(stores, mode); let out; f(t, (v) => (out = v)); t.oncomplete = () => ok(out); t.onerror = t.onabort = () => no(t.error); }); } finally { db.close(); } }
 export const saveProject = (p) => tx(["project"], "readwrite", (t) => t.objectStore("project").put(JSON.parse(JSON.stringify(p)), "current"));
 export const saveSample = (id, s) => tx(["samples"], "readwrite", (t) => t.objectStore("samples").put(s, id));
+/** Saving again over a project of an older version keeps the older one as "before". */
+export const keepOld = (p) => tx(["project"], "readwrite", (t) => t.objectStore("project").put(p, "before"));
 /** -> {project, samples: Map}; samples no track uses any more are deleted here, when no undo can need them. */
 export function restore() {
   return tx(["project", "samples"], "readwrite", (t, out) => {

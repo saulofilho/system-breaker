@@ -1,39 +1,44 @@
 // The studio's screen: 160 x 45 text cells. Cellframe draws the frames and controls; the layers here draw what moves.
-import { History, load, blank, defaults, restore, saveProject, saveSample, TRACKS, STEPS } from "../js/project.js";
+import { History, load, defaults, restore, saveProject, saveSample, keepOld, emptyPattern, isEmpty, TRACKS, PATTERNS, MAX_STEPS, NOTES, LOCKS, WHEN, ARP, SCALES, VERSION } from "../js/project.js";
 import { demo, factory } from "../js/demo.js";
 import { Audio } from "../js/audio.js";
 const $ = (id) => document.getElementById(id), app = $("app"), CF = () => window.Cellframe;
 const url = (p) => new URL(p, import.meta.url);
 const say = (t) => ($("say").textContent = t), clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
-const LV = " ▁▂▃▄▅▆▇█", NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], noteName = (n) => NOTES[n % 12] + (Math.floor(n / 12) - 1);
+const LV = " ▁▂▃▄▅▆▇█", NOTES12 = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"], noteName = (n) => NOTES12[n % 12] + (Math.floor(n / 12) - 1);
 const THEMES = [["night-shift", "Night shift"], ["press-f1", "PRESS F1"], ["back-to-1985", "Back to 1985"], ["burn-in", "BURN-IN"], ["cold-case", "COLD CASE"]];
 const [{ engines }, bytes] = await Promise.all([fetch(url("../js/params.json")).then((r) => r.json()), fetch(url("../wasm/breaker.wasm")).then((r) => r.arrayBuffer())]);
 const audio = new Audio(engines, bytes), samples = factory(), engOf = (t) => engines.find((e) => e.id === t.engine);
 
 // ---------- project ----------
 let first = demo(engines), greeting = "Press Space to play.", canSave = true;
-try { const r = await restore(); if (r.project) { first = load(r.project, engines); greeting = "Your work is back. " + greeting; } for (const [id, s] of r.samples) samples.set(id, s); }
+try { const r = await restore(); if (r.project) { first = load(r.project, engines); if (r.project.v < VERSION) await keepOld(r.project); greeting = "Your work is back. " + greeting; } for (const [id, s] of r.samples) samples.set(id, s); }
 catch (e) { console.warn(e); canSave = e.message !== "made by a newer version"; greeting = canSave ? "The saved project could not be read, so this is the demo." : "The saved project was made by a newer version. Changes here are not saved."; }
-let cur = [8, 0], par = 0, now = -1, dirty = true, hitDirty = true, gesture = 0, saveT = 0, savedAt = null;
-const level = new Float32Array(TRACKS), H = new History(first, changed), P = H.p, T = () => P.tracks[cur[0]];
+const PAGE = 32, NONE = emptyPattern();                        // NONE stands for patterns that do not exist yet; never edited
+let cur = [8, 0], anchor = null, pat = 0, par = 0, fld = 1, lock = false, now = null, dirty = true, hitDirty = true, gesture = 0, saveT = 0, savedAt = null, clip = null;
+const level = new Float32Array(TRACKS), H = new History(first, changed), P = H.p, T = () => P.tracks[cur[0]], Q = () => P.pats[pat] ?? NONE, row = (k = cur[0]) => Q().steps[k], at = () => row()[cur[1]], base = () => Math.floor(cur[1] / PAGE) * PAGE;
 const mixCmd = (k) => ["mix", k, P.tracks[k].level, P.tracks[k].pan, +P.tracks[k].mute, +P.tracks[k].solo];
-const stepCmd = (k, s) => { const c = P.tracks[k].steps[s]; return ["step", k, s, c ? 1 : 0, c?.v ?? 0, c?.n ?? 60]; };
 const setSample = (k) => audio.sample(k, samples.get(P.tracks[k].sample));
 function changed(path) {
-  const [root, k, what, x] = path; dirty = true;
+  const [root, k, what, x, y] = path; dirty = true;
   if (root === "bpm") { audio.send(["tempo", P.bpm]); $("bpm").value = P.bpm; }
-  else if (what === "steps") audio.send(stepCmd(k, x));
+  else if (root === "pats") {
+    if (what === undefined || !P.pats[k]) audio.send(...audio.patCmds(P, k)); else if (what === "len") audio.send(["length", k, x, P.pats[k].len[x]]);
+    else audio.send(...audio.stepCmds(engOf(P.tracks[x]), k, x, y, P.pats[k].steps[x][y]));
+    if (k === pat && x === cur[0]) hitDirty = true;
+  }
   else if (what === "engine" || (what === "p" && x === undefined)) { audio.send(...audio.trackCmds(P.tracks[k], k)); hitDirty = true; }
   else if (what === "p") { audio.send(["param", k, engOf(P.tracks[k]).params.findIndex((p) => p.id === x), P.tracks[k].p[x]]); hitDirty = true; }
   else if (what === "sample") { setSample(k); hitDirty = true; }
   else if (["level", "pan", "mute", "solo"].includes(what)) audio.send(mixCmd(k));
+  else if (["arp", "every", "oct"].includes(what)) audio.send(audio.arpCmd(P.tracks[k], k));
   clearTimeout(saveT); saveT = setTimeout(save, 500);
 }
 async function save() { clearTimeout(saveT); saveT = 0; if (!canSave) return; try { await saveProject(P); savedAt = new Date(); } catch (e) { console.warn(e); canSave = false; say("This browser does not let the page keep your work."); } dirty = true; }
 addEventListener("visibilitychange", () => document.hidden && saveT && save()); addEventListener("pagehide", () => saveT && save());
 function everything() {
-  audio.send(["length", STEPS], ["tempo", P.bpm]);
-  for (let k = 0; k < TRACKS; k++) { audio.send(...audio.trackCmds(P.tracks[k], k), mixCmd(k), ...P.tracks[k].steps.map((_, s) => stepCmd(k, s))); setSample(k); }
+  audio.send(["tempo", P.bpm], ["pattern", pat]); P.pats.forEach((q, i) => q && audio.send(...audio.patCmds(P, i)));
+  for (let k = 0; k < TRACKS; k++) { audio.send(...audio.trackCmds(P.tracks[k], k), mixCmd(k), audio.arpCmd(P.tracks[k], k)); setSample(k); }
 }
 const sound = () => audio.start(everything).then(() => true, (e) => { console.error(e); say("The sound could not start: " + e.message); return false; });
 
@@ -45,18 +50,26 @@ function fit() {
   app.style.setProperty("--cf-size", "100px"); const ratio = app.getBoundingClientRect().width / 16000, w = Math.max(1180, innerWidth) / 160 / ratio, lh = Math.max(14, Math.floor(Math.min(innerHeight / 45, w * 1.2 + 0.5)));
   app.style.setProperty("--cf-size", Math.min(w * 0.998, lh / 1.17).toFixed(3) + "px"); app.style.setProperty("--cf-lh", lh + "px"); CF()?.refresh();
 }
-const cells = [], names = [];
-function buildSeq() {
-  const el = $("l-seq"), h = document.createElement("div"); h.className = "e"; h.textContent = " ".repeat(13);
-  for (let s = 0; s < STEPS; s++) h.textContent += (s % 4 ? "   " : pad(`${1 + Math.floor(s / 16)}.${1 + (Math.floor(s / 4) % 4)}`, 3)) + (s % 4 === 3 ? " " : ""); el.append(h);
-  for (let k = TRACKS - 1; k >= 0; k--) { const d = document.createElement("div"), mk = () => { const i = document.createElement("i"); i.textContent = " "; d.append(i); return i; }; names[k] = mk(); cells[k] = Array.from({ length: STEPS }, mk); el.append(d); }
-}
+const cells = [], names = [], beats = [];
+function grid(el, n, width, cols, list, tags) { for (let k = 0; k < n; k++) { const d = document.createElement("div"), mk = () => { const i = document.createElement("i"); i.textContent = " "; d.append(i); return i; }; tags[k] = mk(); list[k] = Array.from({ length: cols }, mk); el.prepend(d); } }
+function buildSeq() { const el = $("l-seq"); grid(el, TRACKS, 13, PAGE, cells, names); const h = document.createElement("div"); h.className = "e"; h.textContent = " "; el.prepend(h); beats[0] = h; }
 function put(el, text, cls) { if (el._t !== text) el.firstChild.data = el._t = text; if (el._c !== cls) el.className = el._c = cls; }
-const quiet = (t) => t.mute || (P.tracks.some((x) => x.solo) && !t.solo);
+const beat = (s) => `${1 + Math.floor(s / 16)}.${1 + (Math.floor(s / 4) % 4)}`, quiet = (t) => t.mute || (P.tracks.some((x) => x.solo) && !t.solo), nowOn = (k) => (now && now.pat === pat ? now.step % Q().len[k] : -1);
+const tied = (r, s, len) => s + 1 < len && r[s] && r[s + 1]?.tie;
+function glyph(r, s, len) {
+  const c = r[s], wide = s % 4 === 3; if (s >= len) return "   " + (wide ? " " : ""); if (!c) return (s % 4 ? "··" : "∙∙") + (wide ? "  " : " ");
+  const b = LV[Math.max(1, Math.round(c.v * 8))], tie = tied(r, s, len) ? "━" : "", mark = c.r ? "²³⁴⁵⁶⁷⁸"[c.r - 2] : tie || (c.l ? "*" : " ");
+  return (c.ch !== undefined || c.when ? "?" : c.m ? (c.m < 0 ? "‹" : "›") : b) + b + mark + (wide ? tie || " " : "");
+}
+const area = () => { const a = anchor ?? cur; return { k0: Math.min(a[0], cur[0]), k1: Math.max(a[0], cur[0]), s0: Math.min(a[1], cur[1]), s1: Math.max(a[1], cur[1]) }; };
+function title(id, name, foot) { const d = $(id).dataset; if (d.title !== name) d.title = name; if (foot !== undefined && d.foot !== foot) d.foot = foot; }
 function drawSeq() {
+  const b = base(), q = Q(), a = anchor && area(), most = Math.max(...q.len);
+  title("seq", "PATTERN " + two(pat + 1), `steps ${b + 1} to ${b + PAGE}, longest track ${most}`);
+  let h = " ".repeat(13); for (let i = 0; i < PAGE; i += 4) h += pad(beat(b + i), 13); if (beats[0].textContent !== h) beats[0].textContent = h;
   P.tracks.forEach((t, k) => {
-    const f = "f" + t.fam, q = quiet(t), sel = cur[0] === k; put(names[k], `${two(k + 1)} ${pad(t.name, 8)}${t.solo ? "s" : t.mute ? "m" : " "} `, sel ? "sel" : q ? "off" : f);
-    t.steps.forEach((c, s) => { const gap = s % 4 === 3 ? "  " : " "; put(cells[k][s], (c ? LV[Math.max(1, Math.round(c.v * 8))].repeat(2) : s % 4 ? "··" : "∙∙") + gap, (c ? f + " on" : "q") + (q ? " off" : "") + (now === s ? " now" : "") + (sel && cur[1] === s ? " cur" : "")); });
+    const f = "f" + t.fam, off = quiet(t), sel = cur[0] === k, n = nowOn(k), r = q.steps[k], len = q.len[k]; put(names[k], `${two(k + 1)} ${pad(t.name, 8)}${t.solo ? "s" : t.mute ? "m" : " "} `, sel ? "sel" : off ? "off" : f);
+    for (let i = 0; i < PAGE; i++) { const s = b + i, c = s < len && r[s]; put(cells[k][i], glyph(r, s, len), (c ? f + " on" : "q") + (off ? " off" : "") + (n === s ? " now" : "") + (a && k >= a.k0 && k <= a.k1 && s >= a.s0 && s <= a.s1 ? " pick" : "") + (sel && cur[1] === s ? " cur" : "")); }
   });
 }
 // a setting's place on its bar (0..1) and back
@@ -67,15 +80,16 @@ function drawTrack() {
   const t = T(), k = cur[0], e = engOf(t), f = "f" + t.fam; par = Math.min(par, e.params.length - 1);
   rows("l-eng", [sp("ac", "◂ ") + sp("hi", pad(e.label, 9)) + sp("ac", "▸") + "   " + sp("e", pad(t.name, 9))]);
   const focus = document.activeElement === $("l-par");
+  const c = at(), locks = lock && c ? c.l ?? {} : {};
   rows("l-par", Array.from({ length: 8 }, (_, i) => {
-    const p = e.params[i]; if (!p) return ""; const v = t.p[p.id], n = Math.round(toBar(p, v) * PW * 8), full = Math.floor(n / 8), part = "▏▎▍▌▋▊▉"[(n % 8) - 1] ?? "";
-    return sp(focus && par === i ? "sel" : "", pad(p.label, PL - 1)) + " " + sp(f, "█".repeat(full) + part) + sp("q", "·".repeat(PW - full - (part ? 1 : 0))) + show(p, v).padStart(9);
+    const p = e.params[i]; if (!p) return ""; const own = p.id in locks, v = own ? locks[p.id] : t.p[p.id], n = Math.round(toBar(p, v) * PW * 8), full = Math.floor(n / 8), part = "▏▎▍▌▋▊▉"[(n % 8) - 1] ?? "";
+    return sp(focus && par === i ? "sel" : "", pad(p.label, PL - 1)) + (c?.l && p.id in c.l ? sp("ac", "*") : " ") + sp(own ? "ac" : f, "█".repeat(full) + part) + sp("q", "·".repeat(PW - full - (part ? 1 : 0))) + show(p, v).padStart(9);
   }));
-  if (hitDirty) { hitDirty = false; hit = audio.hit(t, k, noteOf(t), samples.get(t.sample), HW, HM); }
+  if (hitDirty) { hitDirty = false; hit = audio.hit(t, k, noteOf(k), samples.get(t.sample), HW, HM); }
   const top = Math.max(0.25, ...hit), out = [sp("e", "─".repeat(HW))]; for (let y = 4; y >= 0; y--) out.push([...hit].map((v) => fill(f, Math.round((v / top) * 40 - y * 8))).join("")); out[5] = out[5] || " ";
-  rows("l-hit", out); $("trk").dataset.title = "TRACK " + two(k + 1); const foot = `one hit, ${HM} ms`; if ($("trk").dataset.foot !== foot) $("trk").dataset.foot = foot;
+  rows("l-hit", out); title("trk", lock ? `STEP ${cur[1] + 1} OF ${t.name}` : "TRACK " + two(k + 1), lock ? "locks: this step only" : `one hit, ${HM} ms`);
 }
-const noteOf = (t) => t.steps.find(Boolean)?.n ?? engOf(t).note;
+const noteOf = (k) => row(k).find(Boolean)?.n[0] ?? engOf(P.tracks[k]).note;
 const MH = 11, db = (l) => (l ? Math.max(-60, 40 * Math.log10(l)) : -99);
 function drawMix() {
   const out = [], master = audio.playing || level.some((l) => l > 0.01) ? peak : 0;
@@ -84,22 +98,60 @@ function drawMix() {
   out.push(line((t, k) => sp(cur[0] === k ? "sel" : quiet(t) ? "off" : "f" + t.fam, pad(t.short, 3))) + sp("hi", "OUT"), line((t) => sp("e", t.level ? String(Math.round(db(t.level))).padStart(3) : "off")) + sp("e", " dB"));
   out.push(line((t) => { const p = Math.round((t.pan - 0.5) * 100); return sp(p ? "hi" : "q", p ? (p < 0 ? "L" : "R") + two(Math.abs(p)) : " C "); }) + sp("e", "pan"), line((t) => (t.mute ? sp("sel", "[M]") : sp("q", "[m]"))) + sp("e", "mut"), line((t) => (t.solo ? sp("inv ac", "[S]") : sp("q", "[s]"))) + sp("e", "sol")); rows("l-mix", out);
 }
-let smpKey = null; const SW = 46, SH = 6;
-function drawSample() {
-  const t = T(), s = samples.get(t.sample), on = t.engine === "sampler", key = [t.sample, on, on && t.p.start, on && t.p.end, cur[0]].join(); if (key === smpKey) return; smpKey = key;
-  if (!s) return rows("l-smp", [sp("hi", pad(`${t.name}: no sample.`, SW)), on ? pad("It stays silent until you load one.", SW) : pad(`It plays ${engOf(t).label}. A WAV makes it a SAMPLER.`, SW), ...Array(14).fill("")]);
-  const pk = new Float32Array(SW), n = s.data.length / SW; s.data.forEach((v, i) => { const x = Math.min(SW - 1, Math.floor(i / n)); pk[x] = Math.max(pk[x], Math.abs(v)); });
-  const c = (x) => (on && ((x + 0.5) / SW < t.p.start || (x + 0.5) / SW > t.p.end) ? "q" : "f" + t.fam), out = [sp("hi", esc(pad(s.name, SW))), ""];
-  for (let y = 0; y < SH * 2; y++) { const up = y < SH, d = up ? SH - 1 - y : y - SH; out.push([...pk].map((p, x) => fill(c(x), Math.round(p * SH * 8 - d * 8), !up)).join("")); }
-  out.push("", `${(s.data.length / s.rate).toFixed(2)} s   ${s.rate} Hz` + (on ? "" : `   not in use: ${engOf(t).label} plays`)); rows("l-smp", out);
+// ---------- the step panel ----------
+const near = (list, i, d) => list[clamp(i + d, 0, list.length - 1)];
+const FIELDS = [
+  { l: "NOTES", v: (c) => c.n.map(noteName).join(" "), go: (c, d, big) => ({ ...c, n: moved(c.n, d * (big ? 12 : 1)) }) },
+  { l: "VELOCITY", bar: (c) => c.v, v: (c) => Math.round(c.v * 100) + " %", go: (c, d, big) => ({ ...c, v: clamp(Math.round(c.v * 100 + d * (big ? 10 : 2)) / 100, 0.01) }), set: (c, x) => ({ ...c, v: Math.max(0.01, Math.round(x * 100) / 100) }), def: { v: 0.85 } },
+  { l: "CHANCE", bar: (c) => (c.ch ?? 100) / 100, v: (c) => (c.ch ?? 100) + " %", go: (c, d, big) => ({ ...c, ch: clamp((c.ch ?? 100) + d * (big ? 25 : 5), 0, 100) }), set: (c, x) => ({ ...c, ch: Math.round(x * 20) * 5 }), def: { ch: 100 } },
+  { l: "WHEN", v: (c) => c.when ?? "always", go: (c, d) => ({ ...c, when: near(WHEN, WHEN.indexOf(c.when ?? "always"), d) }), def: { when: "always" } },
+  { l: "RATCHET", bar: (c) => (c.r ?? 1) / 8, v: (c) => (c.r > 1 ? c.r + " hits" : "1 hit"), go: (c, d) => ({ ...c, r: clamp((c.r ?? 1) + d, 1, 8) }), set: (c, x) => ({ ...c, r: clamp(Math.ceil(x * 8), 1, 8) }), def: { r: 1 } },
+  { l: "TIMING", bar: (c) => 0.5 + (c.m ?? 0) / 100, v: (c) => (c.m ? `${Math.abs(c.m)} % ${c.m < 0 ? "early" : "late"}` : "on time"), go: (c, d, big) => ({ ...c, m: clamp((c.m ?? 0) + d * (big ? 10 : 1), -50, 50) }), set: (c, x) => ({ ...c, m: Math.round(x * 100) - 50 }), def: { m: 0 } },
+  { l: "TIE", v: (c) => (c.tie ? "to the step before" : "no"), go: (c, d) => ({ ...c, tie: d > 0 }), def: { tie: false } },
+  { l: "LOCKS", v: (c) => (c.l ? engOf(T()).params.filter((p) => p.id in c.l).map((p) => p.label.toLowerCase()).join(", ") : "none"), go: (c, d) => (d < 0 ? { ...c, l: undefined } : c), def: { l: undefined } },
+  { l: "TRACK LENGTH", tr: () => Q().len[cur[0]] + " steps", bar: () => Q().len[cur[0]] / MAX_STEPS, len: true },
+  { l: "ARPEGGIO", tr: () => ARP.modes[T().arp], key: "arp", lo: 0, hi: ARP.modes.length - 1, d0: 0 },
+  { l: "ARP RATE", tr: () => ARP.every[T().every][0], key: "every", lo: 0, hi: ARP.every.length - 1, d0: 3 },
+  { l: "ARP OCTAVES", tr: () => String(T().oct), key: "oct", lo: 1, hi: 4, d0: 1 },
+];
+const moved = (n, d) => (n.some((x) => x + d < 0 || x + d > 127) ? n : n.map((x) => x + d));
+function norm(c) { const o = { v: c.v, n: c.n }; if (c.tie) o.tie = true; if (c.ch !== undefined && c.ch < 100) o.ch = c.ch; if (c.when && c.when !== "always") o.when = c.when; if (c.r > 1) o.r = c.r; if (c.m) o.m = c.m; if (c.l && Object.keys(c.l).length) o.l = c.l; return o; }
+const FB = 18, FL = 14, fieldAt = (y) => (y >= 1 && y <= 8 ? y - 1 : y >= 10 && y <= 13 ? y - 2 : -1);
+function drawStep() {
+  const c = at(), t = T(), focus = document.activeElement === $("l-step"), a = area(), n = anchor ? targets().length : 0, f = "f" + t.fam;
+  const line = (F, i) => {
+    const lab = sp(focus && fld === i ? "sel" : F.tr || c ? "" : "q", pad(F.l, FL - 1)) + " ", val = F.tr ? F.tr() : c ? F.v(c) : "-"; if (!F.bar || (!F.tr && !c)) return lab + sp(F.tr || c ? "hi" : "q", esc(pad(val, 32)));
+    const x = Math.round(clamp(F.bar(c)) * FB); return lab + sp(f, "█".repeat(x)) + sp("q", "·".repeat(FB - x)) + val.padStart(13);
+  };
+  const s = samples.get(t.sample), L = FIELDS.map(line);
+  rows("l-step", [sp("hi", pad(n > 1 || (anchor && !c) ? `${a.k1 - a.k0 + 1} x ${a.s1 - a.s0 + 1} selected, ${n} on` : `${t.name}, step ${cur[1] + 1}: ${c ? "on" : cur[1] < Q().len[cur[0]] ? "off, Enter turns it on" : "after the track's end"}`, 46)), ...L.slice(0, 8), sp("e", "─".repeat(46)), ...L.slice(8), sp("e", "─".repeat(46)),
+    t.engine === "sampler" ? (s ? esc(pad("SAMPLE        " + s.name, 38)) + ((s.data.length / s.rate).toFixed(2) + " s").padStart(8) : pad("No sample: silent until you load one.", 46)) : sp("q", pad("A WAV dropped on a track makes it a SAMPLER.", 46))]);
 }
 function drawProject() {
-  const L = H.done.slice(-12).reverse().map((e, i) => sp(i ? "e" : "", esc(pad((i ? "  " : "› ") + e.label, 34))));
-  rows("l-his", [...Array.from({ length: 13 }, (_, i) => L[i] ?? (i === 0 ? sp("q", pad("  nothing to undo", 34)) : " ".repeat(34))), sp("e", pad(canSave ? (savedAt ? "Saved " + savedAt.toTimeString().slice(0, 8) : "Saves by itself as you work") : "Not saving", 34))]);
+  const list = []; for (let y = 0; y < 8; y++) { let h = ""; for (let x = 0; x < 8; x++) { const i = y * 8 + x, live = now && now.pat === i; h += sp(i === pat ? "sel" : live ? "now on" : isEmpty(P.pats[i]) ? "q" : "hi", two(i + 1)) + (live ? sp("ac", "▸") : " ") + " "; } list.push(h); } rows("l-pat", list);
+  const L = H.done.slice(-5).reverse().map((e, i) => sp(i ? "e" : "", esc(pad((i ? "  " : "› ") + e.label, 34))));
+  rows("l-his", [sp("e", "─".repeat(34)), ...Array.from({ length: 5 }, (_, i) => L[i] ?? (i === 0 ? sp("q", pad("  nothing to undo", 34)) : " ".repeat(34))), sp("e", pad(canSave ? (savedAt ? "Saved " + savedAt.toTimeString().slice(0, 8) : "Saves by itself as you work") : "Not saving", 34))]);
+}
+
+// ---------- the piano roll ----------
+const RP = 28, RK = 6, RV = 5; let rolling = false, low = 40, pitch = 60; const rc = [], rn = [];
+function buildRoll() { const el = $("l-roll"); grid(el, RP, RK, PAGE, rc, rn); for (let i = 0; i < 2; i++) { const d = document.createElement("div"); d.textContent = " "; el.prepend(d); beats[2 - i] = d; } const v = document.createElement("div"); v.id = "l-vel"; v.style.height = "auto"; el.append(v); }
+const inScale = (n) => SCALES[P.scale][1].includes((n - P.root + 120) % 12);
+function drawRoll() {
+  if (!rolling) return; const t = T(), f = "f" + t.fam, b = base(), r = row(), len = Q().len[cur[0]], n = nowOn(cur[0]); low = clamp(low, 0, 128 - RP);
+  const head = `${two(cur[0] + 1)} ${t.name}   PATTERN ${two(pat + 1)}   KEY ${NOTES12[P.root]} ${SCALES[P.scale][0]}   ${noteName(pitch)}, step ${cur[1] + 1}`; if (beats[1].textContent !== head) beats[1].textContent = head;
+  let h = " ".repeat(RK); for (let i = 0; i < PAGE; i += 4) h += pad(beat(b + i), 16); if (beats[2].textContent !== h) { beats[2].textContent = h; beats[2].className = "e"; }
+  for (let i = 0; i < RP; i++) {
+    const p = low + i, key = inScale(p), root = (p - P.root + 120) % 12 === 0; put(rn[i], pad(noteName(p), RK), p === pitch ? "sel" : root ? "ac" : key ? "" : "q");
+    for (let j = 0; j < PAGE; j++) { const s = b + j, c = s < len ? r[s] : null, on = c?.n.includes(p); put(rc[i][j], s >= len ? "    " : on ? (tied(r, s, len) && r[s + 1].n.includes(p) ? "████" : "███ ") : root ? "∙∙∙ " : key ? "·   " : "    ", (on ? f + " on" : "q") + (n === s ? " now" : "") + (cur[1] === s && p === pitch ? " cur" : "")); }
+  }
+  const v = [sp("e", "─".repeat(RK + PAGE * 4))]; for (let y = RV - 1; y >= 0; y--) v.push((y === RV - 1 ? sp("e", "VEL   ") : " ".repeat(RK)) + Array.from({ length: PAGE }, (_, j) => { const c = b + j < len ? r[b + j] : null, m = c ? Math.round(c.v * RV * 8) - y * 8 : 0; return m > 0 ? fill(f, m).repeat(3) + " " : sp("q", y ? "    " : "·   "); }).join(""));
+  const c = at(); rows("l-side", [sp("hi", pad("STEP " + (cur[1] + 1), 18)), ...(c ? FIELDS.slice(0, 8).flatMap((F) => (F.l === "NOTES" ? ["", sp("e", "NOTES"), ...Array.from({ length: NOTES }, (_, i) => pad(c.n[i] === undefined ? "" : noteName(c.n[NOTES > c.n.length ? c.n.length - 1 - i : NOTES - 1 - i]), 18)), ""] : F.l === "LOCKS" ? [sp("e", pad("LOCKS", 10)) + String(Object.keys(c.l ?? {}).length)] : [sp("e", pad(F.l, 10)) + pad(F.l === "TIE" ? (c.tie ? "yes" : "no") : F.v(c), 8)])) : [pad("off", 18), ...Array(14).fill("")])]);
+  v.push(sp("e", pad("Click writes or erases, drag right holds   Enter Note   T Tie   Shift+Up, Down Octave   K Scale   Shift+K Key   Esc Close", 134))); rows("l-vel", v);
 }
 let peak = 0;
 function drawTop() {
-  const s = Math.max(0, now), sc = audio.tele?.scope, W = 56; let line = "▁".repeat(W);
+  const s = Math.max(0, now?.step ?? 0), sc = audio.tele?.scope, W = 56; let line = "▁".repeat(W);
   if (sc && audio.playing) { line = ""; const st = Math.floor(sc.length / W); for (let i = 0; i < W; i++) { let m = 0; for (let j = 0; j < st; j++) m = Math.max(m, Math.abs(sc[i * st + j])); line += LV[1 + Math.min(7, Math.round(Math.sqrt(m) * 8))]; } }
   const n = Math.min(18, Math.round(peak * 18)), ld = Math.round(audio.load * 100);
   rows("l-top", [`POSITION ${sp("hi", `${1 + Math.floor(s / 16)}.${1 + (Math.floor(s / 4) % 4)}.${1 + (s % 4)}`)}   WAVE ${sp("ac", line)}   OUT ${sp("ac", "█".repeat(n))}${sp("q", "░".repeat(18 - n))}   VOICES ${sp("hi", String(audio.tele?.voices ?? 0).padStart(2))}   LOAD ${sp("hi", String(ld).padStart(2) + " %")}`]);
@@ -107,21 +159,72 @@ function drawTop() {
 
 // ---------- actions ----------
 const edit = (label, ch, merge) => H.edit(label, ch, merge), tp = (...x) => ["tracks", cur[0], ...x];
-function tellStep() { const [k, s] = cur, c = P.tracks[k].steps[s]; say(`${P.tracks[k].name}, step ${s + 1}: ${c ? noteName(c.n) : "off"}`); dirty = true; }
-function tellPar() { const e = engOf(T()), p = e.params[par]; say(`${T().name}, ${p.label.toLowerCase()}: ${show(p, T().p[p.id])}`); dirty = true; }
-function go(k, s = cur[1]) { if (k !== cur[0]) hitDirty = true; cur = [k, s]; dirty = true; }
+const sp1 = (k, s) => ["pats", pat, "steps", k, s], edits = (label, ch, merge) => edit(label, P.pats[pat] ? ch : [[["pats", pat], emptyPattern()], ...ch], merge);
+function targets() { const a = area(), o = []; for (let k = a.k0; k <= a.k1; k++) for (let s = a.s0; s <= a.s1 && s < Q().len[k]; s++) if (row(k)[s]) o.push([k, s]); return o; }
+const who = (l) => (l.length > 1 ? `${l.length} steps` : `${P.tracks[l[0][0]].name} step ${l[0][1] + 1}`);
+/** Changes every selected step that is on, or the one under the cursor. */
+function editSteps(what, fn, merge) { const l = targets(); if (!l.length) { say("This step is off. Enter turns it on."); return false; } edits(`${who(l)} ${what}`, l.map(([k, s]) => [sp1(k, s), norm(fn(row(k)[s], k))]), merge); return true; }
+function tellStep() { const c = at(); say(`${T().name}, step ${cur[1] + 1}: ${c ? c.n.map(noteName).join(" ") + (c.tie ? ", tied" : "") : cur[1] < Q().len[cur[0]] ? "off" : "after the track's end"}`); dirty = true; }
+function tellPar() { const p = engOf(T()).params[par], own = lock && at()?.l?.[p.id]; say(`${T().name}${own !== undefined && own !== false ? ` step ${cur[1] + 1}` : ""}, ${p.label.toLowerCase()}: ${show(p, own || own === 0 ? own : T().p[p.id])}`); dirty = true; }
+function go(k, s = cur[1], keep = false) { if (keep) anchor ??= cur; else anchor = null; if (k !== cur[0]) hitDirty = true; cur = [k, s]; dirty = true; }
 async function hear(k, note, vel = 0.85) { if (await sound()) audio.send(["trigger", k, vel, note]); }
-function setStep(on) { const [k, s] = cur, t = P.tracks[k], last = t.steps.slice(0, s).findLast(Boolean); edit(`${t.name} step ${s + 1} ${on ? "on" : "off"}`, [[["tracks", k, "steps", s], on ? { v: 0.85, n: last?.n ?? noteOf(t) } : null]], "paint" + gesture); if (on && !audio.playing) hear(k, t.steps[s].n); tellStep(); }
-function transpose(d) { const [k, s] = cur, c = P.tracks[k].steps[s]; if (!c) return say("This step is off. Enter switches it on."); const n = clamp(c.n + d, 12, 108); edit(`${T().name} step ${s + 1} ${noteName(n)}`, [[["tracks", k, "steps", s], { ...c, n }]], `note${k}.${s}`); if (!audio.playing) hear(k, n); tellStep(); }
-function setPar(x, merge) { const p = engOf(T()).params[par]; edit(`${T().name} ${p.label.toLowerCase()}`, [[tp("p", p.id), fromBar(p, clamp(x))]], merge); tellPar(); }
-// Changing engine: steps still on the old engine's own note move to the new one's, so a kick's low C does not transpose a sample.
-function swap(k, e) { const t = P.tracks[k], old = engOf(t).note, plain = t.steps.every((c) => !c || c.n === old); return [[["tracks", k, "p"], defaults(e)], [["tracks", k, "engine"], e.id], ...(plain ? t.steps.flatMap((c, s) => (c ? [[["tracks", k, "steps", s], { ...c, n: e.note }]] : [])) : [])]; }
-function nextEngine(d) { const t = T(), e = engines[(engines.indexOf(engOf(t)) + d + engines.length) % engines.length]; edit(`${t.name} plays ${e.label}`, swap(cur[0], e)); par = 0; say(`${t.name} plays ${e.label}.` + (e.id === "sampler" && !t.sample ? " Load a WAV to hear it." : "")); if (!audio.playing) hear(cur[0], noteOf(t)); }
+const chordBefore = (k, s) => row(k).slice(0, s).findLast(Boolean)?.n ?? [noteOf(k)];
+function setStep(on) {
+  const [k, s] = cur, t = P.tracks[k]; if (s >= Q().len[k]) return say(`${t.name} ends at step ${Q().len[k]}. TRACK LENGTH in the STEP box makes it longer.`);
+  edits(`${t.name} step ${s + 1} ${on ? "on" : "off"}`, [[sp1(k, s), on ? { v: 0.85, n: [...chordBefore(k, s)] } : null]], "paint" + gesture); if (on && !audio.playing) hear(k, at().n[0]); tellStep();
+}
+function transpose(d) { if (!editSteps(d > 0 ? "note up" : "note down", (c) => ({ ...c, n: moved(c.n, d) }), `note${cur}${anchor}`)) return; const c = at(); if (c && !audio.playing) hear(cur[0], c.n[0]); tellStep(); }
+function tie() {
+  const [k, s] = cur, c = at(); if (!anchor && !c) { if (!s || !row(k)[s - 1] || s >= Q().len[k]) return say("A tie needs a note on the step before."); edits(`${T().name} step ${s + 1} tied`, [[sp1(k, s), { v: row(k)[s - 1].v, n: [...row(k)[s - 1].n], tie: true }]]); return tellStep(); }
+  const l = targets(), on = l.some(([a, b]) => !row(a)[b].tie); if (editSteps(on ? "tied" : "not tied", (x) => ({ ...x, tie: on }))) tellStep();
+}
+function wipe(label = "erased") { const l = targets(); if (!l.length) return say("Nothing here to erase."); edits(`${who(l)} ${label}`, l.map(([k, s]) => [sp1(k, s), null])); say(`${who(l)} ${label}.`); }
+function copy() { const a = area(); clip = []; for (let k = a.k1; k >= a.k0; k--) clip.push({ engine: P.tracks[k].engine, cells: Array.from({ length: a.s1 - a.s0 + 1 }, (_, i) => structuredClone(a.s0 + i < Q().len[k] ? row(k)[a.s0 + i] : null)) }); say(`${clip.length} x ${clip[0].cells.length} copied. Paste puts them at the cursor.`); }
+function paste() {
+  if (!clip) return say("Nothing copied yet."); const a = area(), top = a.k1, s0 = a.s0, ch = [];
+  clip.forEach((r, j) => { const k = top - j; if (k < 0) return; r.cells.forEach((c, i) => { if (s0 + i < Q().len[k]) { const x = structuredClone(c); if (x?.l && r.engine !== P.tracks[k].engine) delete x.l; ch.push([sp1(k, s0 + i), x]); } }); });
+  edits("paste", ch); anchor = null; cur = [top, s0]; say("Pasted."); dirty = true;
+}
+function setField(d, big, x, merge) {
+  const F = FIELDS[fld];
+  if (F.tr) {
+    const a = area(), ks = Array.from({ length: a.k1 - a.k0 + 1 }, (_, i) => a.k0 + i), name = ks.length > 1 ? ks.length + " tracks" : T().name;
+    if (F.len) { const v = x !== undefined ? clamp(Math.round(x * MAX_STEPS), 1, MAX_STEPS) : null; edits(`${name} length`, ks.map((k) => [["pats", pat, "len", k], v ?? clamp(Q().len[k] + d * (big ? 16 : 1), 1, MAX_STEPS)]), merge); }
+    else if (d) edit(`${name} ${F.l.toLowerCase()}`, ks.map((k) => [["tracks", k, F.key], clamp(P.tracks[k][F.key] + d, F.lo, F.hi)]), merge);
+    return say(`${T().name}, ${F.l.toLowerCase()}: ${F.tr()}`);
+  }
+  if (x !== undefined && !F.set) return; if (editSteps(F.l.toLowerCase(), (c) => (x !== undefined ? F.set(c, clamp(x)) : F.go(c, d, big)), merge) && at()) { if (!fld && !audio.playing) hear(cur[0], at().n[0]); say(`${T().name}, step ${cur[1] + 1}, ${F.l.toLowerCase()}: ${F.v(at())}`); }
+}
+function plainField() { const F = FIELDS[fld]; if (F.len) edits(`${T().name} length`, [[["pats", pat, "len", cur[0]], 32]]); else if (F.tr) edit(`${T().name} ${F.l.toLowerCase()} default`, [[tp(F.key), F.d0]]); else if (F.def) editSteps(F.l.toLowerCase() + " default", (c) => ({ ...c, ...F.def })); }
+function pattern(i) { pat = (i + PATTERNS) % PATTERNS; anchor = null; if (cur[1] >= Math.max(...Q().len)) cur = [cur[0], cur[1] % PAGE]; hitDirty = true; audio.send(["pattern", pat]); say(`Pattern ${pat + 1}${isEmpty(P.pats[pat]) ? ", empty" : ""}.${audio.playing && now?.pat !== pat ? " It starts on the next bar." : ""}`); dirty = true; }
+function duplicate() { const i = P.pats.findIndex((q, j) => j > pat && isEmpty(q)), to = i < 0 ? P.pats.findIndex(isEmpty) : i; if (to < 0) return say("All 64 patterns are in use."); const from = pat; edit(`pattern ${from + 1} copied to ${to + 1}`, [[["pats", to], structuredClone(Q())]]); pattern(to); say(`Pattern ${from + 1} copied to ${to + 1}.`); }
+function setLock(on) { lock = on; $("b-lock").setAttribute("aria-pressed", on); say(on ? "Lock is on: the knobs of TRACK change only the selected steps." : "Lock is off: the knobs change the whole track."); dirty = true; }
+function setPar(x, merge, clear) {
+  const p = engOf(T()).params[par], v = clear ? p.def : fromBar(p, clamp(x)); if (!lock) { edit(`${T().name} ${p.label.toLowerCase()}`, [[tp("p", p.id), v]], merge); return tellPar(); }
+  const id = T().engine, l = targets().filter(([k]) => P.tracks[k].engine === id); if (!l.length) return say("This step is off. Enter turns it on, then it can hold a lock.");
+  if (!clear && l.some(([k, s]) => { const o = row(k)[s].l; return o && !(p.id in o) && Object.keys(o).length >= LOCKS; })) return say(`A step holds ${LOCKS} locks at most. Two clicks on a locked knob free it.`);
+  edits(`${who(l)} lock ${p.label.toLowerCase()}`, l.map(([k, s]) => { const c = row(k)[s], o = { ...c.l }; if (clear) delete o[p.id]; else o[p.id] = v; return [sp1(k, s), norm({ ...c, l: o })]; }), merge); tellPar();
+}
+// Changing engine: notes still on the old engine's own note move to the new one's, so a kick's low C does not transpose a sample. Locks belong to the old knobs.
+function swap(k, e) {
+  const t = P.tracks[k], old = engOf(t).note, all = P.pats.flatMap((q) => (q ? q.steps[k].filter(Boolean) : [])), plain = all.every((c) => c.n.length === 1 && c.n[0] === old), ch = [];
+  P.pats.forEach((q, i) => q?.steps[k].forEach((c, s) => { if (c && (plain || c.l)) ch.push([["pats", i, "steps", k, s], norm({ ...c, n: plain ? [e.note] : c.n, l: undefined })]); }));
+  return [[["tracks", k, "p"], defaults(e)], [["tracks", k, "engine"], e.id], ...ch];
+}
+function nextEngine(d) { const t = T(), e = engines[(engines.indexOf(engOf(t)) + d + engines.length) % engines.length]; edit(`${t.name} plays ${e.label}`, swap(cur[0], e)); par = 0; say(`${t.name} plays ${e.label}.` + (e.id === "sampler" && !t.sample ? " Load a WAV to hear it." : "")); if (!audio.playing) hear(cur[0], noteOf(cur[0])); }
 const flip = (k, w) => { const t = P.tracks[k]; edit(`${t.name} ${w} ${t[w] ? "off" : "on"}`, [[["tracks", k, w], !t[w]]]); say(`${t.name}: ${w} ${t[w] ? "on" : "off"}.`); };
 const undo = () => { const l = H.undo(); say(l ? "Undone: " + l : "Nothing to undo."); dirty = true; }, redo = () => { const l = H.redo(); say(l ? "Done again: " + l : "Nothing to redo."); dirty = true; };
 let busy = false;
-async function toggle() { if (busy) return; busy = true; try { if (audio.playing) { audio.stop(); now = -1; } else if (await sound()) audio.play(); CF().set($("b-play"), audio.playing ? "Stop" : "Play"); } finally { busy = false; dirty = true; } }
-function whole(label, p) { edit(label, [...(p.bpm ? [[["bpm"], p.bpm]] : []), ...p.tracks.flatMap((t, k) => Object.entries(t).flatMap(([w, v]) => (w === "steps" ? v.map((c, s) => [["tracks", k, "steps", s], c]) : [[["tracks", k, w], v]])))]); }
+async function toggle() { if (busy) return; busy = true; try { if (audio.playing) { audio.stop(); now = null; } else if (await sound()) audio.play(); CF().set($("b-play"), audio.playing ? "Stop" : "Play"); } finally { busy = false; dirty = true; } }
+function whole(label, p) { edit(label, [["bpm", "root", "scale"].map((x) => [[x], p[x]]), p.tracks.flatMap((t, k) => Object.entries(t).map(([w, v]) => [["tracks", k, w], v])), p.pats.map((q, i) => [["pats", i], q])].flat()); }
+function roll(on) {
+  if (rolling === on) return; rolling = on; app.classList.toggle("rolling", on); if (on) { anchor = null; pitch = at()?.n[0] ?? noteOf(cur[0]); low = pitch - 13; CF().refresh(); $("l-roll").focus({ preventScroll: true }); say("Piano roll. Escape goes back."); } else { $("l-seq").focus({ preventScroll: true }); tellStep(); } dirty = true;
+}
+function rollNote(s = cur[1], p = pitch) {                      // -> true when a note was written
+  const k = cur[0], c = row(k)[s]; if (s >= Q().len[k]) { say(`${T().name} ends at step ${Q().len[k]}.`); return false; }
+  const has = c?.n.includes(p); if (c && !has && c.n.length >= NOTES) { say(`A step holds ${NOTES} notes at most.`); return false; }
+  const n = has ? c.n.filter((x) => x !== p) : [...(c?.n ?? []), p].sort((a, b) => a - b); edits(`${T().name} ${noteName(p)} ${has ? "erased" : "written"}`, [[sp1(k, s), n.length ? { ...(c ?? { v: 0.85 }), n } : null]], "roll" + gesture); if (!has && !audio.playing) hear(k, p); tellStep(); return !has;
+}
 async function wav(file, k) {
   if (!file) return; say(`Reading ${file.name}.`);
   try {
@@ -129,7 +232,7 @@ async function wav(file, k) {
     const data = new Float32Array(n); for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) data[i] += d[i] / b.numberOfChannels; }
     const id = crypto.randomUUID(), s = { name: file.name.replace(/\.[^.]+$/, ""), rate: b.sampleRate, data }; samples.set(id, s); if (canSave) await saveSample(id, s).catch((e) => { console.warn(e); say("The sample plays, but this browser has no room to keep it."); });
     const e = engines.find((x) => x.id === "sampler"), t = P.tracks[k]; go(k); edit(`${t.name} loads ${s.name}`, [...(t.engine === "sampler" ? [] : swap(k, e)), [["tracks", k, "sample"], id]]);
-    say(`${t.name} plays ${s.name}.` + (b.length > n ? ` Only the first ${(n / b.sampleRate).toFixed(1)} s are used.` : "")); if (!audio.playing) hear(k, noteOf(t));
+    say(`${t.name} plays ${s.name}.` + (b.length > n ? ` Only the first ${(n / b.sampleRate).toFixed(1)} s are used.` : "")); if (!audio.playing) hear(k, noteOf(k));
   } catch (e) { console.warn(e); say(`${file.name} is not a sound this browser can read.`); }
 }
 function theme(i) { const [id, n] = THEMES[i]; document.body.dataset.cfTheme = id; CF().set($("b-theme"), "Theme: " + n); theme.i = i; try { localStorage.setItem("breaker.theme", id); } catch {} }
@@ -142,37 +245,71 @@ document.addEventListener("keydown", (e) => {
   const t = e.target, key = e.key.toLowerCase(), field = t.matches("input");
   if (field) { if (key === "enter") t.blur(); return; }
   if ((e.metaKey || e.ctrlKey) && (key === "z" || key === "y")) { e.preventDefault(); return key === "y" || e.shiftKey ? redo() : undo(); }
-  if (e.metaKey || e.ctrlKey || e.altKey || (t.matches("button") && (key === "enter" || key === " "))) return;
-  const ar = { arrowup: [0, 1], arrowdown: [0, -1], arrowleft: [-1, 0], arrowright: [1, 0] }[key], [k, s] = cur;
-  if (ar && t.id === "l-par") { if (ar[1]) { const n = engOf(T()).params.length; par = (par - ar[1] + n) % n; tellPar(); } else { const p = engOf(T()).params[par]; setPar(p.choices ? (ar[0] > 0 ? 1 : 0) : toBar(p, T().p[p.id]) + ar[0] / (e.shiftKey ? 10 : 60), `key.p${k}.${par}`); } }
+  const cmd = e.metaKey || e.ctrlKey; if ((!cmd && t.matches("button") && (key === "enter" || key === " "))) return;
+  const ar = { arrowup: [0, 1], arrowdown: [0, -1], arrowleft: [-1, 0], arrowright: [1, 0] }[key], [k, s] = cur, end = Math.max(...Q().len);
+  if (cmd) {
+    if (key === "c") copy(); else if (key === "x") { copy(); wipe("cut"); } else if (key === "v") paste(); else if (key === "a") { anchor = [k, 0]; cur = [k, Q().len[k] - 1]; say(`${T().name}: all ${Q().len[k]} steps selected.`); dirty = true; } else return; return e.preventDefault();
+  }
+  if (e.altKey && !ar) return;
+  if (rolling && key === "escape") roll(false);
+  else if (rolling && ar && !e.altKey) { if (ar[1]) { pitch = clamp(pitch + ar[1] * (e.shiftKey ? 12 : 1), 0, 127); if (pitch < low) low = pitch; if (pitch >= low + RP) low = pitch - RP + 1; } else cur = [k, (s + ar[0] + Q().len[k]) % Q().len[k]]; tellStep(); say(`${noteName(pitch)}, step ${cur[1] + 1}${at()?.n.includes(pitch) ? ": note" : ""}`); }
+  else if (rolling && key === "enter" && !e.repeat) { gesture++; rollNote(); }
+  else if (rolling && key === "k") { if (e.shiftKey) edit("key", [[["root"], (P.root + 1) % 12]], "key"); else edit("scale", [[["scale"], (P.scale + 1) % SCALES.length]], "scale"); say(`Key: ${NOTES12[P.root]} ${SCALES[P.scale][0]}`); }
+  else if (ar && t.id === "l-par") { if (ar[1]) { const n = engOf(T()).params.length; par = (par - ar[1] + n) % n; tellPar(); } else { const p = engOf(T()).params[par], v = (lock && at()?.l?.[p.id]) ?? T().p[p.id]; setPar(p.choices ? (ar[0] > 0 ? 1 : 0) : toBar(p, v === false ? T().p[p.id] : v) + ar[0] / (e.shiftKey ? 10 : 60), `key.p${cur}.${par}.${lock}`); } }
+  else if (ar && t.id === "l-step") { if (ar[1]) { fld = (fld - ar[1] + FIELDS.length) % FIELDS.length; dirty = true; const F = FIELDS[fld]; say(`${F.l.toLowerCase()}: ${F.tr ? F.tr() : at() ? F.v(at()) : "the step is off"}`); } else setField(ar[0], e.shiftKey, undefined, `key.f${fld}.${cur}.${anchor}`); }
   else if (ar && t.id === "l-mix") { if (ar[1]) { edit(`${T().name} level`, [[tp("level"), clamp(T().level + ar[1] / 50)]], "key.l" + k); say(`${T().name} level: ${db(T().level).toFixed(1)} dB`); } else if (e.shiftKey) { edit(`${T().name} pan`, [[tp("pan"), clamp(T().pan + ar[0] / 50)]], "key.n" + k); say(`${T().name} pan: ${Math.round((T().pan - 0.5) * 100)}`); } else { go((k + ar[0] + TRACKS) % TRACKS); say(T().name); } }
-  else if (ar && e.shiftKey) transpose(ar[1] || ar[0] * 12);
-  else if (ar) { go((k + ar[1] + TRACKS) % TRACKS, (s + ar[0] + STEPS) % STEPS); tellStep(); }
+  else if (ar && e.altKey) transpose(ar[1] || ar[0] * 12);
+  else if (ar && e.shiftKey) { go(clamp(k + ar[1], 0, TRACKS - 1), clamp(s + ar[0], 0, MAX_STEPS - 1), true); const a = area(); say(`${a.k1 - a.k0 + 1} x ${a.s1 - a.s0 + 1} selected`); }
+  else if (ar) { go((k + ar[1] + TRACKS) % TRACKS, (s + ar[0] + end) % end); tellStep(); }
   else if (e.repeat) return;
-  else if (key === " ") toggle(); else if (key === "enter") { gesture++; setStep(!P.tracks[k].steps[s]); }
+  else if (key === "escape" && anchor) { anchor = null; tellStep(); }
+  else if (key === "pagedown" || key === "pageup") { const x = s + (key === "pagedown" ? PAGE : -PAGE); if (x < 0 || Math.floor(x / PAGE) * PAGE >= Math.max(end, PAGE)) say("No more steps this way."); else { go(k, x); tellStep(); } }
+  else if (key === "[" || key === "]") pattern(pat + (key === "]" ? 1 : -1));
+  else if (key === "delete" || key === "backspace") wipe();
+  else if (key === " ") toggle(); else if (key === "enter") { gesture++; setStep(!at()); }
+  else if (key === "f") { audio.send(["fill", 1]); say("Fill: steps marked fill play while F is held."); }
+  else if (key === "t") tie(); else if (key === "l") setLock(!lock); else if (key === "p") roll(!rolling); else if (key === "d") duplicate();
   else if (key === "m") flip(k, "mute"); else if (key === "s") flip(k, "solo"); else if (key === "e") nextEngine(e.shiftKey ? -1 : 1);
-  else if (key === "h") hear(k, P.tracks[k].steps[s]?.n ?? noteOf(T())); else if (key === "u") undo(); else if (key === "r") redo(); else if (key === "w") $("file").click(); else return;
+  else if (key === "h") hear(k, at()?.n[0] ?? noteOf(k)); else if (key === "u") undo(); else if (key === "r") redo(); else if (key === "w") $("file").click(); else return;
   e.preventDefault();
 });
+addEventListener("keyup", (e) => { if (e.key.toLowerCase() === "f") audio.send(["fill", 0]); }); addEventListener("blur", () => audio.send(["fill", 0]));
 const pt = (id, e) => { const b = $(id).getBoundingClientRect(), a = app.getBoundingClientRect(); return [((e.clientX - b.left) * 160) / a.width, ((e.clientY - b.top) * 45) / a.height]; };
 function drag(id, down, move) {
-  const el = $(id); let on = false; el.addEventListener("pointerdown", (e) => { if (e.button) return; gesture++; on = down(...pt(id, e)) !== false; if (on) el.setPointerCapture(e.pointerId); });
+  const el = $(id); let on = false; el.addEventListener("pointerdown", (e) => { if (e.button) return; gesture++; on = down(...pt(id, e), e) !== false; if (on) el.setPointerCapture(e.pointerId); });
   el.addEventListener("pointermove", (e) => on && move?.(...pt(id, e))); for (const n of ["pointerup", "pointercancel"]) el.addEventListener(n, () => (on = false));
 }
-const seqAt = (x, y) => { const k = TRACKS - Math.floor(y), u = x - 13; if (k < 0 || k >= TRACKS) return null; if (u < 0) return [k, -1]; const b = Math.min(7, Math.floor(u / 13)); return [k, b * 4 + Math.min(3, Math.floor((u - b * 13) / 3))]; };
+const seqAt = (x, y) => { const k = TRACKS - Math.floor(y), u = x - 13; if (k < 0 || k >= TRACKS) return null; if (u < 0) return [k, -1]; const b = Math.min(7, Math.floor(u / 13)); return [k, base() + b * 4 + Math.min(3, Math.floor((u - b * 13) / 3))]; };
 let paint = false;
-drag("l-seq", (x, y) => { const p = seqAt(x, y); if (!p) return false; if (p[1] < 0) { go(p[0]); say(T().name); return false; } go(...p); paint = !P.tracks[p[0]].steps[p[1]]; setStep(paint); }, (x, y) => { const p = seqAt(x, y); if (!p || p[1] < 0 || (p[0] === cur[0] && p[1] === cur[1])) return; go(...p); if (!!P.tracks[p[0]].steps[p[1]] !== paint) setStep(paint); });
+drag("l-seq", (x, y, e) => {
+  const p = seqAt(x, y); if (!p) return false; if (p[1] < 0) { go(p[0]); say(T().name); return false; } if (e.shiftKey) { paint = null; go(...p, true); return; }
+  go(...p); paint = !at(); setStep(paint);
+}, (x, y) => { const p = seqAt(x, y); if (!p || p[1] < 0 || (p[0] === cur[0] && p[1] === cur[1])) return; if (paint === null) return go(...p, true); if (p[1] >= Q().len[p[0]]) return; go(...p); if (!!at() !== paint) setStep(paint); });
+let rd = null;
+const rollAt = (x, y) => [base() + clamp(Math.floor((x - RK) / 4), 0, PAGE - 1), Math.floor(y)], setVel = (s, y) => { if (s >= Q().len[cur[0]] || !row()[s]) return; cur = [cur[0], s]; const v = clamp(Math.round((1 - (y - RP - 3) / RV) * 100) / 100, 0.01); edits(`${T().name} velocity`, [[sp1(cur[0], s), { ...at(), v }]], "vel" + gesture); say(`Step ${s + 1}, velocity: ${Math.round(v * 100)} %`); };
+drag("l-roll", (x, y) => {
+  const [s, r] = rollAt(x, y); if (r >= RP + 3) { if (r >= RP + 3 + RV) return false; rd = null; return setVel(s, y); } if (r < 2 || r >= RP + 2) return false; pitch = low + RP - 1 - (r - 2); dirty = true; if (x < RK) { hear(cur[0], pitch); return false; }
+  cur = [cur[0], s]; if (!rollNote(s, pitch)) return false; rd = { s, last: s, was: structuredClone(row().slice(0, Q().len[cur[0]])) };
+}, (x, y) => {                                                    // dragging right holds the note with ties; dragging back gives the steps back
+  const [s] = rollAt(x, y); if (!rd) return setVel(s, y); const to = Math.max(rd.s, Math.min(s, Q().len[cur[0]] - 1)); if (to === rd.last) return; const c = rd.was[rd.s], ch = [];
+  for (let i = rd.s + 1; i <= Math.max(to, rd.last); i++) ch.push([sp1(cur[0], i), i <= to ? { v: c.v, n: [...c.n], tie: true } : rd.was[i]]); rd.last = to; edits(`${T().name} ${noteName(pitch)} held`, ch, "roll" + gesture); say(`${noteName(pitch)}: ${to - rd.s + 1} steps`);
+});
+$("l-roll").addEventListener("wheel", (e) => { e.preventDefault(); low += Math.sign(e.deltaY) * -1; dirty = true; }, { passive: false });
+drag("l-pat", (x, y) => { const i = Math.floor(y) * 8 + Math.floor(x / 4); if (i >= 0 && i < PATTERNS) pattern(i); return false; });
+drag("l-step", (x, y) => { const i = fieldAt(Math.floor(y)); if (i < 0) return false; fld = i; dirty = true; const F = FIELDS[i]; if (x < FL) return false; if (F.bar) return setField(0, false, (x - FL) / FB, "drag" + gesture); setField(x < 30 ? 1 : -1); return false; }, (x) => FIELDS[fld].bar && setField(0, false, (x - FL) / FB, "drag" + gesture));
+$("l-step").addEventListener("dblclick", (e) => { if (pt("l-step", e)[0] < FL || FIELDS[fld].bar) plainField(); });
 drag("l-par", (x, y) => { const n = Math.floor(y); if (n >= engOf(T()).params.length || n < 0) return false; par = n; if (x < PL) { tellPar(); return false; } setPar((x - PL) / PW, "drag" + gesture); }, (x) => setPar((x - PL) / PW, "drag" + gesture));
-$("l-par").addEventListener("dblclick", () => { const p = engOf(T()).params[par]; edit(`${T().name} ${p.label.toLowerCase()} default`, [[tp("p", p.id), p.def]]); tellPar(); });
+$("l-par").addEventListener("dblclick", () => setPar(toBar(engOf(T()).params[par], engOf(T()).params[par].def), null, true));
 let md = null; const setLevel = (y) => { edit(`${P.tracks[md[0]].name} level`, [[["tracks", md[0], "level"], clamp(1 - (y - 0.5) / (MH - 1))]], "drag" + gesture); say(`${P.tracks[md[0]].name} level: ${db(P.tracks[md[0]].level).toFixed(1)} dB`); };
 drag("l-mix", (x, y) => { const k = Math.floor(x / 4), r = Math.floor(y); if (k < 0 || k >= TRACKS) return false; go(k); md = [k, r, x, P.tracks[k].pan]; if (r < MH) return setLevel(y); if (r === MH + 3) return flip(k, "mute"), false; if (r === MH + 4) return flip(k, "solo"), false; if (r !== MH + 2) return false; },
   (x, y) => { if (md[1] < MH) return setLevel(y); const v = clamp(md[3] + (x - md[2]) / 12); edit(`${P.tracks[md[0]].name} pan`, [[["tracks", md[0], "pan"], Math.abs(v - 0.5) < 0.02 ? 0.5 : v]], "drag" + gesture); say(`${P.tracks[md[0]].name} pan: ${Math.round((P.tracks[md[0]].pan - 0.5) * 100)}`); });
 $("l-mix").addEventListener("dblclick", () => { if (!md) return; if (md[1] < MH) edit(`${T().name} level default`, [[tp("level"), 0.8]]); else if (md[1] === MH + 2) edit(`${T().name} pan centre`, [[tp("pan"), 0.5]]); });
 drag("l-eng", (x) => { if (x < 13) nextEngine(x < 6 ? -1 : 1); return false; });
-for (const id of ["l-par", "l-mix"]) for (const n of ["focus", "blur"]) $(id).addEventListener(n, () => (dirty = true));
+for (const id of ["l-par", "l-mix", "l-step"]) for (const n of ["focus", "blur"]) $(id).addEventListener(n, () => (dirty = true));
 const click = (id, f) => $(id).addEventListener("click", f);
 click("b-play", toggle); click("b-undo", undo); click("b-redo", redo); click("b-wav", () => $("file").click()); click("b-theme", () => theme((theme.i + 1) % THEMES.length));
-click("b-clear", () => { edit("clear all steps", P.tracks.flatMap((t, k) => t.steps.map((_, s) => [["tracks", k, "steps", s], null]))); say("All steps are off. U brings them back."); });
+click("b-clear", () => { edits(`clear pattern ${pat + 1}`, Q().steps.flatMap((r, k) => r.flatMap((c, s) => (c ? [[sp1(k, s), null]] : [])))); say(`Pattern ${pat + 1} is empty. U brings its steps back.`); });
+click("b-dup", duplicate); click("b-roll", () => roll(!rolling)); click("b-lock", () => setLock(!lock));
 click("b-demo", () => { whole("load the demo", demo(engines)); say("The demo is back. U returns to your work."); });
 $("file").addEventListener("change", () => { wav($("file").files[0], cur[0]); $("file").value = ""; });
 $("bpm").addEventListener("change", () => { const v = parseFloat($("bpm").value.replace(",", ".")); if (v >= 40 && v <= 240) edit(`tempo ${v}`, [[["bpm"], v]]); else say("Tempo goes from 40 to 240."); $("bpm").value = P.bpm; });
@@ -181,14 +318,14 @@ addEventListener("drop", (e) => { e.preventDefault(); document.body.classList.re
 
 function frame() {
   if (audio.ctx) {
-    if (audio.playing) for (const [s] of audio.due()) if (s >= 0) { now = s; dirty = true; }
-    let mv = false; for (let k = 0; k < TRACKS; k++) { const p = Math.min(1, Math.sqrt(audio.peaks[k])); audio.peaks[k] = 0; const v = p > level[k] ? p : level[k] * 0.92; if (Math.abs(v - level[k]) > 0.002) { level[k] = v; mv = true; } }
-    let m = 0; if (audio.tele) for (const v of audio.tele.scope) m = Math.max(m, Math.abs(v)); peak = Math.max(m, peak * 0.92); if (audio.playing || mv || peak > 0.01) { drawTop(); if (!dirty) drawMix(); }
+    if (audio.playing) for (const [step, , p] of audio.due()) if (step >= 0) { now = { step, pat: p }; dirty = true; }
+    let mv = false; for (let k = 0; k < TRACKS; k++) { const p = Math.min(1, Math.sqrt(audio.peaks[k])); audio.peaks[k] = 0; let v = p > level[k] ? p : level[k] * 0.92; if (v < 0.01) v = 0; if (v !== level[k]) { level[k] = v; mv = true; } }
+    let m = 0; if (audio.tele) for (const v of audio.tele.scope) m = Math.max(m, Math.abs(v)); const old = peak; peak = Math.max(m, peak * 0.92); if (peak < 0.01) peak = 0; if (audio.playing || mv || peak !== old) { drawTop(); if (!dirty && !rolling) drawMix(); }
   }
-  if (dirty) { dirty = false; drawSeq(); drawTrack(); drawMix(); drawSample(); drawProject(); drawTop(); }
+  if (dirty) { dirty = false; if (rolling) drawRoll(); else { drawSeq(); drawTrack(); drawMix(); drawStep(); drawProject(); } drawTop(); }
   requestAnimationFrame(frame);
 }
-$("keys").textContent = pad(" F1 Help  F2 Theme  Space Play  Arrows Move  Enter Step  Shift+Arrows Note  M Mute  S Solo  E Engine  H Hear  W Load WAV  U Undo  R Redo  Tab Next part", 160);
-buildSeq(); fit(); addEventListener("resize", fit); $("bpm").value = P.bpm;
-let at = 0; try { at = Math.max(0, THEMES.findIndex((t) => t[0] === localStorage.getItem("breaker.theme"))); } catch {}
-theme(at); say(greeting); frame(); window.breaker = { audio, H, samples };
+$("keys").textContent = pad(" F1 Help  Space Play  Enter Step  T Tie  Shift+Arrows Select  Alt+Arrows Note  L Lock  P Piano roll  [ ] Pattern  D Duplicate  M Mute  S Solo  E Engine  U Undo  Tab Next", 160);
+buildSeq(); buildRoll(); fit(); addEventListener("resize", fit); $("bpm").value = P.bpm;
+let look = 0; try { look = Math.max(0, THEMES.findIndex((t) => t[0] === localStorage.getItem("breaker.theme"))); } catch {}
+theme(look); say(greeting); frame(); window.breaker = { audio, H, samples };

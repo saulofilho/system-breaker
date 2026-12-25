@@ -13,7 +13,7 @@ class Breaker extends AudioWorkletProcessor {
     const t = now(), n = out[0].length; x.sb_process(n);
     const l = new Float32Array(x.memory.buffer, x.sb_left(), n), r = new Float32Array(x.memory.buffer, x.sb_right(), n);
     out[0].set(l); (out[1] ?? out[0]).set(r); this.scope.set(l, this.n * 128);
-    const c = x.sb_step_count(); if (c !== this.seen) { this.seen = c; this.steps.push([x.sb_step_now(), currentTime + Math.max(0, x.sb_step_offset()) / sampleRate]); }
+    const c = x.sb_step_count(); if (c !== this.seen) { this.seen = c; this.steps.push([x.sb_step_now(), currentTime + Math.max(0, x.sb_step_offset()) / sampleRate, x.sb_pattern_now()]); }
     this.busy += now() - t;
     if (++this.n === EVERY) {
       this.port.postMessage({ steps: this.steps, peaks: Array.from({ length: 16 }, (_, k) => x.sb_peak(k)), voices: x.sb_voices(), load: this.busy / ((EVERY * 128 * 1000) / sampleRate), scope: this.scope.slice() });

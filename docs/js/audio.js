@@ -1,4 +1,6 @@
 // Between the project and the core. One core plays in the AudioWorklet; a second, silent one draws single hits.
+import { WHEN, ARP } from "./project.js";
+const cond = (w) => { const i = WHEN.indexOf(w ?? "always"); if (i < 3) return Math.max(0, i); const [a, b] = w.split(":"); return +b * 8 + +a; };
 const here = (p) => new URL(p, import.meta.url);
 export class Audio {
   constructor(engines, bytes) { this.engines = engines; this.bytes = bytes; this.ctx = null; this.node = null; this.playing = false; this.tele = null; this.queue = []; this.peaks = new Float32Array(16); this.load = 0; this.pv = null; this.pvSample = null; }
@@ -15,11 +17,21 @@ export class Audio {
   receive(m) { this.tele = m; this.queue.push(...m.steps); m.peaks.forEach((p, k) => (this.peaks[k] = Math.max(this.peaks[k], p))); this.load += (m.load - this.load) * 0.1; }
   send(...cmds) { this.node?.port.postMessage(cmds); }
   sample(k, s) { this.node?.port.postMessage({ sample: s ? { k, data: s.data, rate: s.rate } : { k, data: new Float32Array(0), rate: 48000 } }); }
-  play() { this.queue = []; this.playing = true; this.send(["play"]); }
+  play() { this.queue = []; this.playing = true; this.send(["seed", (Math.random() * 2 ** 32) >>> 0], ["play"]); }
   stop() { this.playing = false; this.queue = []; this.send(["stop"]); }
-  /** Steps whose sound has reached the speakers. */
+  /** [step, time, pattern] of the steps whose sound has reached the speakers. */
   due() { const o = [], t = this.ctx.currentTime - (this.ctx.outputLatency || 0); while (this.queue.length && this.queue[0][1] <= t) o.push(this.queue.shift()); return o; }
   trackCmds(t, k) { const e = this.engines.findIndex((x) => x.id === t.engine); return [["engine", k, e], ...this.engines[e].params.map((p, i) => ["param", k, i, t.p[p.id]])]; }
+  arpCmd(t, k) { return ["arp", k, t.arp, ARP.every[t.every][1], t.oct]; }
+  stepCmds(eng, i, k, s, c) {
+    if (!c) return [["step", i, k, s, 0, 0, 0, 0, 0, 0, 0, 100, 0, 1, 0]];
+    const out = [["step", i, k, s, c.n.length, c.n[0], c.n[1] ?? 0, c.n[2] ?? 0, c.n[3] ?? 0, c.v, +!!c.tie, c.ch ?? 100, cond(c.when), c.r ?? 1, (c.m ?? 0) / 100]];
+    if (c.l) eng.params.forEach((p, j) => p.id in c.l && out.push(["lock", i, k, s, j, c.l[p.id]])); return out;
+  }
+  patCmds(P, i) {
+    const q = P.pats[i], out = [["clear", i]]; if (!q) return out;
+    q.steps.forEach((row, k) => { const e = this.engines.find((x) => x.id === P.tracks[k].engine); out.push(["length", i, k, q.len[k]]); row.forEach((c, s) => c && out.push(...this.stepCmds(e, i, k, s, c))); }); return out;
+  }
   /** Peaks of one hit of a track, `cols` columns over `ms`. */
   hit(t, k, note, sample, cols, ms) {
     if (!this.pv) { this.pv = new WebAssembly.Instance(new WebAssembly.Module(this.bytes), {}).exports; this.pv._initialize?.(); this.pv.sb_init(48000); }

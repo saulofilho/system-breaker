@@ -1,22 +1,22 @@
 // The kit and pattern a new visitor hears. Original; sounds come from the core and from the two samples made below.
-import { blank, defaults } from "./project.js";
+import { blank, defaults, MAX_STEPS } from "./project.js";
 const bars = (s) => [...s.replace(/[ |]/g, "")].map((c) => (c === "." ? null : c === "X" ? 1 : +c / 10));
 //  name, short, family, engine, changes to the engine's defaults, level, pan, steps (velocity 1-9, X = full), notes
 const KIT = [
-  ["KICK", "KCK", 0, "kick", {}, 0.92, 0.5, "X...X...X...X...|X...X...X...X..5"],
+  ["KICK", "KCK", 0, "kick", {}, 0.87, 0.5, "X...X...X...X...|X...X...X...X..5"],
   ["SNARE", "SNR", 0, "snare", { snap: 0.75 }, 0.82, 0.5, "...............3|..........3..5.6"],
   ["CLAP", "CLP", 0, "clap", {}, 0.8, 0.47, "....9.......9...|....9.......9..."],
   ["HAT", "HAT", 0, "hat", {}, 0.52, 0.6, "8.5.8.5.8.5.8.55|8.5.8.5.8.5.8565"],
   ["OPEN HAT", "OHT", 0, "hat", { decay: 0.32, tone: 6500 }, 0.47, 0.42, "..8...8...8...8.|..8...8...8...8."],
   ["RIM", "RIM", 0, "snare", { tune: 400, body: 0.035, snap: 0.15, decay: 0.03 }, 0.66, 0.72, "...7..7....7....|...7..7...7..7.."],
-  ["TOM", "TOM", 0, "kick", { tune: 60, sweep: 9, sweept: 0.06, decay: 0.3, click: 0.05 }, 0.76, 0.32, "................|............8.79", [[28, 48], [30, 45], [31, 41]]],
+  ["TOM", "TOM", 0, "kick", { tune: 60, sweep: 9, sweept: 0.06, decay: 0.3, click: 0.05 }, 0.62, 0.32, "................|............8.79", [[28, 48], [30, 45], [31, 41]]],
   ["SHAKER", "SHK", 0, "hat", { metal: 0, decay: 0.07, tone: 5200 }, 0.38, 0.7, "4365436543654365|4365436543654365"],
-  ["ACID", "ACD", 1, "acid", {}, 0.7, 0.5, "8.8X.8.8X.8.88.X|8.8X.8.8X.8X8.88", [[0, 45], [2, 45], [3, 57], [5, 45], [7, 48], [8, 45], [10, 52], [12, 45], [13, 43], [15, 55], [16, 45], [18, 45], [19, 57], [21, 45], [23, 48], [24, 45], [26, 52], [27, 60], [28, 57], [30, 43], [31, 40]]],
-  ["SUB", "SUB", 1, "analog", { sub: 1, wave: 0.2, detune: 0, cutoff: 160, res: 0, env: 6, decay: 0.24 }, 0.84, 0.5, "..8...8...8...8.|..8...8...8...8.", [[2, 33], [6, 33], [10, 33], [14, 36], [18, 33], [22, 33], [26, 31], [30, 28]]],
+  ["ACID", "ACD", 1, "acid", {}, 0.64, 0.5, "8.8X.8.8X.8.88.X|8.8X.8.8X.8X8.88", [[0, 45], [2, 45], [3, 57], [5, 45], [7, 48], [8, 45], [10, 52], [12, 45], [13, 43], [15, 55], [16, 45], [18, 45], [19, 57], [21, 45], [23, 48], [24, 45], [26, 52], [27, 60], [28, 57], [30, 43], [31, 40]]],
+  ["SUB", "SUB", 1, "analog", { sub: 1, wave: 0.2, detune: 0, cutoff: 160, res: 0, env: 6, decay: 0.24 }, 0.78, 0.5, "..8...8...8...8.|..8...8...8...8.", [[2, 33], [6, 33], [10, 33], [14, 36], [18, 33], [22, 33], [26, 31], [30, 28]]],
   ["STAB", "STB", 2, "analog", { detune: 16, cutoff: 700, res: 0.35, env: 30, decay: 0.26 }, 0.7, 0.4, "...8......8.....|...8......8..6..", [[3, 69], [10, 67], [19, 69], [26, 72], [29, 71]]],
   ["ARP", "ARP", 2, "analog", { wave: 1, detune: 4, sub: 0, cutoff: 1500, env: 20, decay: 0.12 }, 0.66, 0.68, "................|7.6.7.6.7.6.7.67", [[16, 81], [18, 76], [20, 72], [22, 76], [24, 81], [26, 76], [28, 74], [30, 71], [31, 74]]],
   ["LEAD", "LED", 2, "analog", { wave: 0.6, detune: 12, cutoff: 2600, res: 0.3, env: 12, attack: 0.02, decay: 0.7 }, 0.78, 0.45, "................|........7..7..7.", [[24, 76], [27, 79], [30, 74]]],
-  ["PAD", "PAD", 3, "analog", { detune: 14, sub: 0.1, cutoff: 500, res: 0.1, env: 16, attack: 0.5, decay: 4 }, 0.62, 0.5, "7.7.7...........|7.7.7...........", [[0, 57], [2, 60], [4, 64], [16, 53], [18, 57], [20, 60]]],
+  ["PAD", "PAD", 3, "analog", { detune: 14, sub: 0.1, cutoff: 500, res: 0.1, env: 16, attack: 0.5, decay: 4 }, 0.54, 0.5, "7...............|7...............", [[0, [57, 60, 64]], [16, [53, 57, 60]]]],
   ["VOICE", "VOX", 3, "sampler", { decay: 0.7 }, 0.74, 0.34, "..............7.|......7.........", [[14, 57], [22, 60]], "factory-voice"],
   ["NOISE", "NOI", 3, "sampler", { attack: 0.6, decay: 5 }, 0.72, 0.6, "................|7...............", [], "factory-sweep"],
 ];
@@ -24,8 +24,18 @@ export function demo(engines) {
   const p = blank(engines); p.bpm = 128;
   KIT.forEach(([name, short, fam, engine, ch, level, pan, st, notes = [], sample = null], k) => {
     const e = engines.find((x) => x.id === engine), at = new Map(notes);
-    Object.assign(p.tracks[k], { name, short, fam, engine, p: { ...defaults(e), ...ch }, level, pan, sample, steps: bars(st).map((v, s) => (v === null ? null : { v, n: at.get(s) ?? e.note })) });
+    p.pats[0].steps[k] = [...bars(st).map((v, s) => (v === null ? null : { v, n: [at.get(s) ?? e.note].flat() })), ...Array(MAX_STEPS - 32).fill(null)];
+    Object.assign(p.tracks[k], { name, short, fam, engine, p: { ...defaults(e), ...ch }, level, pan, sample });
   });
+  // What a step can do, in the first pattern: ratchets, chance, a slide, a lock, an arpeggio, a track of 12 steps.
+  const at = (name) => KIT.findIndex((x) => x[0] === name), S = (name, s, more) => Object.assign(p.pats[0].steps[at(name)][s], more), A = p.pats[0];
+  S("HAT", 15, { r: 3 }); S("HAT", 31, { r: 4 }); S("RIM", 22, { ch: 50 }); S("SNARE", 15, { when: "2:2" }); S("SNARE", 29, { m: 12 });
+  S("ACID", 8, { tie: true }); S("ACID", 28, { tie: true }); S("ACID", 15, { l: { cutoff: 1400 } }); S("ACID", 27, { l: { cutoff: 2200 } });
+  const shk = at("SHAKER"); A.len[shk] = 12; A.steps[shk].fill(null, 12);
+  const arp = at("ARP"); Object.assign(p.tracks[arp], { arp: 3, every: 3, oct: 2 }); A.steps[arp].fill(null);
+  for (let s = 16; s < 32; s++) A.steps[arp][s] = { v: s % 2 ? 0.55 : 0.7, n: s < 24 ? [69, 72, 76] : [67, 71, 74], ...(s % 8 ? { tie: true } : {}) };
+  // The second pattern: the same groove with the kick out and the chords moved, to switch to while it plays.
+  const B = structuredClone(A); B.steps[0].forEach((c, s) => { if (c && s % 32) B.steps[0][s] = null; }); B.steps[at("PAD")] = B.steps[at("PAD")].map((c) => c && { ...c, n: c.n.map((x) => x + 5) }); B.steps[arp] = B.steps[arp].map((c, s) => (s < 16 ? structuredClone(A.steps[arp][s + 16]) : c)); p.pats[1] = B;
   return p;
 }
 export function factory() {

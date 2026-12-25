@@ -7,15 +7,20 @@ export function script() {
   for (let k = 0; k < 16; k++) {
     const e = k < 8 ? k % 4 : k < 14 ? 4 + (k % 2) : 6;
     o.push(`e ${k} ${e}`, `m ${k} ${(0.5 + R() * 0.4).toFixed(3)} ${R().toFixed(3)} 0 0`);
-    for (let s = 0; s < 32; s++) if (R() < 0.45) o.push(`s ${k} ${s} 1 ${(0.3 + R() * 0.7).toFixed(3)} ${engines[e].note + Math.floor(R() * 12)}`);
+    for (let s = 0; s < 32; s++) if (R() < 0.45) {
+      const n = engines[e].note, many = R() < 0.2 ? 1 + Math.floor(R() * 4) : 1, pat = R() < 0.3 ? 1 : 0;
+      o.push(`s ${pat} ${k} ${s} ${many} ${n + Math.floor(R() * 12)} ${n + 3} ${n + 7} ${n + 12} ${(0.3 + R() * 0.7).toFixed(3)} ${R() < 0.3 ? 1 : 0} ${R() < 0.2 ? 50 : 100} ${R() < 0.2 ? 8 * 2 + 1 + Math.floor(R() * 2) : 0} ${R() < 0.2 ? 1 + Math.floor(R() * 8) : 1} ${R() < 0.3 ? (R() - 0.5).toFixed(3) : 0}`);
+      if (R() < 0.3) o.push(`l ${pat} ${k} ${s} ${Math.floor(R() * 8)} ${(R() * 400).toFixed(3)}`);
+    }
   }
-  o.push("t 133.7", "play", "b 800");
+  o.push("n 0 3 7", "n 0 4 29", "n 1 6 128", "r 13 3 0.6667 2", "r 5 4 0.5 3", "q 5", "t 133.7", "play", "b 800");
   for (let i = 0; i < 160; i++) {                                           // turn knobs, mute, solo, change tempo and engines
     const k = Math.floor(R() * 16), x = R();
     if (x < 0.6) o.push(`p ${k} ${Math.floor(R() * 8)} ${(R() * (R() < 0.5 ? 1 : 2000)).toFixed(4)}`);
     else if (x < 0.75) o.push(`m ${k} ${R().toFixed(3)} ${R().toFixed(3)} ${R() < 0.3 ? 1 : 0} ${R() < 0.1 ? 1 : 0}`);
     else if (x < 0.85) o.push(`t ${(80 + R() * 100).toFixed(2)}`);
     else if (x < 0.95) o.push(`g ${k} ${R().toFixed(3)} ${40 + Math.floor(R() * 40)}`);
+    else if (x < 0.97) o.push(`c ${Math.floor(R() * 2)}`, `f ${Math.floor(R() * 2)}`);
     else o.push(`e ${k} ${Math.floor(R() * 7)}`);
     o.push(`b ${1 + Math.floor(R() * 60)}`);
   }

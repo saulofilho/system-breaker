@@ -26,8 +26,10 @@ Chosen by the user on 2026-12-25: the look of our own **Cellframe** kit. The who
 | you see | it means |
 |---|---|
 | `▂▂` `▅▅` `██` | velocity |
-| `█²` `█³` `█⁴` | ratchet |
-| `?█` | probability under 100 % |
+| `██²` `██³` ... `██⁸` | ratchet |
+| `?█` | chance under 100 %, or a condition |
+| `‹█` `›█` | early, late |
+| `██*` | locked knobs |
 | `██━██` | tie |
 | `··` | off |
 | dim row and `m` | mute |
@@ -120,7 +122,8 @@ Each phase ends usable, with tests green and the README updated.
    Chrome with 2,377 resizes, 0 dropouts, at most 3.1 % of the audio time (`node tools/longrun.mjs 10`, M2 Pro).*
 2. **Every step detail.** Velocity, ties, probability, conditions, ratchets, microtiming, locks, polymeter to 128 steps,
    64 patterns, multi-select, copy and paste, piano roll, arpeggiator.
-   *Done when:* a test reads the exact sample of every hit for each feature.
+   *Done when:* a test reads the exact sample of every hit for each feature. *Done 2026-12-25
+   (`tests/sequencer.test.mjs`; the screen is checked by `tools/ui.mjs`).*
 3. **All the engines.** FM, wavetable, harmonic, modal, supersaw, keys, ensemble, percussion, granular, chip. Synth
    panel, LFOs, envelopes, preset browser, 150 presets of our own.
    *Done when:* no engine is over its share of the budget, all presets are level-matched and none clips.

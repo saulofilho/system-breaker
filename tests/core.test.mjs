@@ -2,7 +2,7 @@ import test from "node:test"; import assert from "node:assert/strict"; import { 
 import { script } from "./script.mjs";
 const root = new URL("../", import.meta.url), mod = new WebAssembly.Module(readFileSync(new URL("docs/wasm/breaker.wasm", root)));
 const { engines } = JSON.parse(readFileSync(new URL("docs/js/params.json", root))), N = 128;
-export function core(sr = 48000) {
+function core(sr = 48000) {
   const x = new WebAssembly.Instance(mod, {}).exports; x._initialize?.(); x.sb_init(sr);
   const L = () => new Float32Array(x.memory.buffer, x.sb_left(), N), Rr = () => new Float32Array(x.memory.buffer, x.sb_right(), N);
   return { x, L, R: Rr, run(blocks, f) { for (let b = 0; b < blocks; b++) { x.sb_process(N); f?.(L(), Rr(), b); } } };
@@ -19,6 +19,7 @@ test("native and WASM renders are the same bits", () => {
     if (op === "play") c.x.sb_play(); else if (op === "stop") c.x.sb_stop();
     else if (op === "e") c.x.sb_engine(...a); else if (op === "p") c.x.sb_param(...a); else if (op === "m") c.x.sb_mix(...a);
     else if (op === "s") c.x.sb_step(...a); else if (op === "t") c.x.sb_tempo(...a); else if (op === "g") c.x.sb_trigger(...a);
+    else if (op === "l") c.x.sb_lock(...a); else if (op === "n") c.x.sb_length(...a); else if (op === "r") c.x.sb_arp(...a); else if (op === "c") c.x.sb_pattern(...a); else if (op === "f") c.x.sb_fill(...a); else if (op === "q") c.x.sb_seed(...a);
     else if (op === "a") load(c, a[0], Float32Array.from({ length: a[1] }, (_, i) => ((i * 7919) % 2000) / 1000 - 1), a[2]);
     else c.run(a[0], (l, r) => { for (const ch of [l, r]) { const i = new Int32Array(ch.buffer, ch.byteOffset, N); for (let j = 0; j < N; j++) { if (i[j] !== want[at++]) diff++; loud = Math.max(loud, Math.abs(ch[j])); if (!Number.isFinite(ch[j])) bad++; } } });
   }
@@ -28,7 +29,7 @@ test("native and WASM renders are the same bits", () => {
 for (const bpm of [60, 128, 133.7, 199.3]) test(`every step starts on its exact sample for 10 minutes at ${bpm} BPM`, () => {
   const c = core(); c.x.sb_tempo(bpm); c.x.sb_play();
   const len = (48000 * 60) / Math.fround(bpm) / 4; let n = 0, seen = 0;
-  c.run(Math.ceil((48000 * 600) / N), (_l, _r, b) => { const now = c.x.sb_step_count() >>> 0; if (now === seen) return; assert.equal(now, seen + 1); assert.equal(b * N + c.x.sb_step_offset(), Math.floor(n * len + 0.5)); assert.equal(c.x.sb_step_now(), n % 32); seen = now; n++; });
+  c.run(Math.ceil((48000 * 600) / N), (_l, _r, b) => { const now = c.x.sb_step_count() >>> 0; if (now === seen) return; assert.equal(now, seen + 1); assert.equal(b * N + c.x.sb_step_offset(), Math.floor(n * len + 0.5)); assert.equal(c.x.sb_step_now(), n); seen = now; n++; });
   assert.equal(n, Math.ceil((Math.ceil((48000 * 600) / N) * N - 0.5) / len));
 });
 
@@ -69,6 +70,6 @@ test("mute, solo and pan", () => {
 });
 
 test("nonsense from outside is refused", () => {
-  const { x, run } = core(); x.sb_engine(99, 0); x.sb_engine(0, 99); x.sb_param(-1, 0, 1); x.sb_param(0, 0, NaN); x.sb_step(0, 999, 1, 1, 60); x.sb_mix(20, 1, 1, 0, 0); x.sb_length(0); x.sb_tempo(0); assert.equal(x.sb_sample_begin(16), 0);
-  x.sb_play(); x.sb_step(0, 0, 1, 1, 36); run(50, (l) => { for (const v of l) assert.ok(Number.isFinite(v)); });
+  const { x, run } = core(); x.sb_engine(99, 0); x.sb_engine(0, 99); x.sb_param(-1, 0, 1); x.sb_param(0, 0, NaN); x.sb_step(0, 0, 999, 1, 60, 0, 0, 0, 1, 0, 100, 0, 1, 0); x.sb_step(64, 0, 0, 1, 60, 0, 0, 0, 1, 0, 100, 0, 1, 0); x.sb_lock(0, 0, 0, 99, 1); x.sb_pattern(64); x.sb_arp(0, 1, NaN, 1); x.sb_trigger(0, NaN, 60); x.sb_mix(20, 1, 1, 0, 0); x.sb_length(0, 0, 0); x.sb_length(0, 1, 9999); x.sb_length(0, 99, 4); x.sb_tempo(0); assert.equal(x.sb_sample_begin(16), 0);
+  x.sb_play(); x.sb_step(0, 0, 0, 200, 250, 999, -4, 36, NaN, 1, 999, 7, 99, NaN); run(50, (l) => { for (const v of l) assert.ok(Number.isFinite(v)); });
 });

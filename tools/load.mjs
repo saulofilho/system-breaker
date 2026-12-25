@@ -4,7 +4,7 @@ const u = (p) => new URL("../" + p, import.meta.url), m = new WebAssembly.Module
 const { engines } = JSON.parse(readFileSync(u("docs/js/params.json"))), budget = (128 / 48000) * 1000;
 function run(name, engineOf, long) {
   const x = new WebAssembly.Instance(m, {}).exports; x._initialize?.(); x.sb_init(48000);
-  for (let k = 0; k < 16; k++) { const e = engineOf(k); new Float32Array(x.memory.buffer, x.sb_sample_begin(k), 240000).fill(0.1); x.sb_sample_end(k, 240000, 44100); x.sb_engine(k, e); if (long) engines[e].params.forEach((p, i) => /decay|length|body/.test(p.id) && x.sb_param(k, i, p.max)); for (let s = 0; s < 32; s++) x.sb_step(k, s, 1, 0.8, engines[e].note + (s % 7)); }
+  for (let k = 0; k < 16; k++) { const e = engineOf(k); new Float32Array(x.memory.buffer, x.sb_sample_begin(k), 240000).fill(0.1); x.sb_sample_end(k, 240000, 44100); x.sb_engine(k, e); if (long) engines[e].params.forEach((p, i) => /decay|length|body/.test(p.id) && x.sb_param(k, i, p.max)); for (let s = 0; s < 32; s++) x.sb_step(0, k, s, 1, engines[e].note + (s % 7), 0, 0, 0, 0.8, 0, 100, 0, 1, 0); }
   x.sb_play(); const t = []; let v = 0;
   for (let b = 0; b < 7500; b++) { const a = performance.now(); x.sb_process(128); t.push(performance.now() - a); v = Math.max(v, x.sb_voices()); }
   t.sort((a, b) => a - b); const pc = (y) => ((y / budget) * 100).toFixed(1).padStart(5) + "%";
