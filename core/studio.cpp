@@ -15,7 +15,7 @@ void Studio::init(float sampleRate) {
     for (Voice& v : voices_) v = Voice{};
     for (int p = 0; p < kPatterns; ++p) clearPattern(p);
     age_ = 0; fired_ = 0; queued_ = 0; pattern_ = shown_ = 0; nextPattern_ = -1;
-    playing_ = fill_ = false; lastStep_ = -1; seed_ = 1;
+    playing_ = fill_ = song_ = false; shownRow_ = -1; rowCount_ = 0; lastStep_ = -1; seed_ = 1;
     setTempo(128.f);
 }
 void Studio::setEngine(int k, int e) {
@@ -92,6 +92,7 @@ void Studio::clearPattern(int p) {
 }
 void Studio::setPattern(int p) {
     if (p < 0 || p >= kPatterns) return;
+    song_ = false; if (shownRow_ >= 0) shownRow_ = -1;     // choosing a pattern leaves the song
     if (playing_) nextPattern_ = p; else { pattern_ = shown_ = p; nextPattern_ = -1; }
 }
 void Studio::setArp(int k, int mode, float every, int octaves) {
@@ -107,11 +108,20 @@ void Studio::setTempo(float bpm) {
     setEcho();
 }
 void Studio::play() {
+    song_ = false; shownRow_ = -1;
     clock_ = next_ = start_ = 0; clock0_ = pos0_ = 0; queued_ = 0; playing_ = true;
     if (nextPattern_ >= 0) { pattern_ = nextPattern_; nextPattern_ = -1; }
     for (Track& t : tracks_) { t.heldCount = 0; t.lfo[0].phase = t.lfo[1].phase = 0; }
 }
+void Studio::setSong(int n) { rowCount_ = n < 0 ? 0 : (n > kRows ? kRows : n); if (!rowCount_) song_ = false; else if (row_ >= rowCount_) row_ = rowCount_ - 1; }
+void Studio::setSongRow(int i, int p, int bars) { if (i >= 0 && i < kRows && p >= 0 && p < kPatterns) { rows_[i].pattern = uint8_t(p); rows_[i].bars = uint8_t(bars < 1 ? 1 : (bars > 64 ? 64 : bars)); } }
+void Studio::playSong(int from) {
+    if (!rowCount_) return;
+    nextPattern_ = -1; play();
+    row_ = from < 0 || from >= rowCount_ ? 0 : from; pattern_ = shown_ = rows_[row_].pattern; rowStart_ = 0; shownRow_ = row_; song_ = true;
+}
 void Studio::stop() {
+    song_ = false; shownRow_ = -1;
     playing_ = false; lastStep_ = -1; queued_ = 0;
     if (nextPattern_ >= 0) { pattern_ = shown_ = nextPattern_; nextPattern_ = -1; }
     for (Voice& v : voices_) if (v.on) release(v);
@@ -175,8 +185,13 @@ void Studio::push(const Event& e) {
 }
 // Decides everything step n will play. Runs half a step early, the most a step can be moved forward in time.
 void Studio::plan(int64_t n) {
+    if (song_ && n - rowStart_ >= int64_t(rows_[row_].bars) * kBar) {
+        if (row_ + 1 >= rowCount_) { Event e; e.track = -2; e.pos = double(n); push(e); return; }
+        nextPattern_ = rows_[++row_].pattern; rowStart_ = n;
+    }
+    const bool fill = fill_ || (song_ && n - rowStart_ >= int64_t(rows_[row_].bars - 1) * kBar);
     if (nextPattern_ >= 0 && (n - start_) % kBar == 0) { pattern_ = nextPattern_; nextPattern_ = -1; start_ = n; }
-    Event g; g.pos = double(n); g.step = int(n - start_); g.pattern = pattern_; push(g);
+    Event g; g.pos = double(n); g.step = int(n - start_); g.pattern = pattern_; g.count = song_ ? row_ : -1; push(g);
     for (int k = 0; k < kTracks; ++k) {
         Track& t = tracks_[k];
         const int len = length_[pattern_][k];
@@ -184,8 +199,8 @@ void Studio::plan(int64_t n) {
         const Step* row = steps_[pattern_][k];
         const Step& s = row[in % len];
         bool go = s.count > 0;
-        if (s.cond == 1) go = go && fill_;
-        else if (s.cond == 2) go = go && !fill_;
+        if (s.cond == 1) go = go && fill;
+        else if (s.cond == 2) go = go && !fill;
         else if (s.cond > 2) go = go && pass % ((s.cond - 1) / 8) == (s.cond - 1) % 8;
         if (go && s.chance < 100) go = luck(uint32_t(k), uint32_t(n)) * 100.f < float(s.chance);
         if (!go) { t.heldCount = 0; continue; }
@@ -224,7 +239,8 @@ void Studio::plan(int64_t n) {
     }
 }
 void Studio::fire(const Event& e) {
-    if (e.track < 0) { lastStep_ = e.step; shown_ = e.pattern; ++fired_; return; }
+    if (e.track == -2) { playing_ = song_ = false; lastStep_ = -1; queued_ = 0; shownRow_ = -2; return; }  // what sounds may ring out
+    if (e.track < 0) { shownRow_ = e.count; lastStep_ = e.step; shown_ = e.pattern; ++fired_; return; }
     Track& t = tracks_[e.track];
     const int hold = e.hold > 0.f ? int(double(e.hold) * stepLen_) + 2 : 0;
     Voice* mine[kNotes] = {}; bool any = false;

@@ -15,6 +15,7 @@
 <h1 class="cf-sr">System Breaker, a music studio in text mode</h1>
 <div id="app">
   <div class="at bar" style="--x:0;--y:0;--w:160"> SYSTEM BREAKER</div>
+  <div class="at" style="--x:20;--y:0;--w:14"><button data-tui="button" id="b-gen">Generate</button></div>
   <div class="at" style="--x:113;--y:0;--w:47;text-align:right"><button data-tui="button" id="b-theme">Theme</button> <button data-tui="button" id="b-help" data-tui-open="help">Help</button> </div>
   <pre class="tui at" id="transport" data-tui="box" data-weight="double" data-cols="160" style="--x:0;--y:1">
 <button data-tui="button" id="b-play" data-default>Play</button>  TEMPO <span data-tui="input" data-cols="5" data-label="Tempo"><input id="bpm" value="128" inputmode="decimal" maxlength="5"></span>
@@ -48,6 +49,7 @@ ENGINE
   <pre class="at live" id="l-roll" style="--x:2;--y:5" tabindex="0" role="application" aria-label="Piano roll. Arrow keys move, Enter writes or erases a note, T ties, Escape closes."></pre>
   <pre class="at live" id="l-brow" style="--x:2;--y:5" tabindex="0" role="application" aria-label="Sounds. Arrow keys try them on the track, Enter keeps one, Escape goes back."></pre>
   <pre class="at live" id="l-desk" style="--x:2;--y:5" tabindex="0" role="application" aria-label="Mixer. Arrow keys choose a track and a knob, Alt with the arrows turns it, Delete puts it back, Escape closes."></pre>
+  <pre class="at live" id="l-gen" style="--x:2;--y:5" tabindex="0" role="application" aria-label="Generate. Up and down choose a style, Enter writes a pattern, T mutates it, W writes a song, Escape closes."></pre>
   <pre class="at live" id="l-side" style="--x:139;--y:7" aria-hidden="true"></pre>
   <div class="at" id="say" style="--x:1;--y:43;--w:158" aria-live="polite"></div>
   <pre class="at bar" id="keys" style="--x:0;--y:44;--w:160"></pre>
@@ -65,7 +67,7 @@ Delete       erase                       X       mixer and effects
 PgUp PgDn    32 steps back, on           W       load a WAV
 [ ]          other pattern               U  R    undo, redo
 D            duplicate the pattern       F1 F2   help, theme
-L            lock: knobs change the step
+L            lock: knobs change the step G       generate, write a song
 
 <span class="cf-h">WHAT A STEP SHOWS</span>                        <span class="cf-h">OTHER BOXES</span>
 ▂▂ ▅▅ ██     velocity                    Tab     next box

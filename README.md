@@ -1,9 +1,9 @@
 # SYSTEM BREAKER
 
 A music studio in text mode, for desktop browsers. 16 tracks, 64 patterns of up to 128 steps, 17 sound
-engines, 150 presets and a mixer with effects on one screen of 160 x 45 characters. The sound comes from a C++ core compiled to WebAssembly. No account, no server, nothing to install.
+engines, 150 presets, a mixer with effects and a generator that writes patterns and whole songs, on one screen of 160 x 45 characters. The sound comes from a C++ core compiled to WebAssembly. No account, no server, nothing to install.
 
-This is **phase 4** of [the plan](PLAN.md): the mixer.
+This is **phase 5** of [the plan](PLAN.md): GENERATE.
 
 ![The studio: pattern, track, project, mixer and sample panels in text mode](docs/media/studio.png)
 
@@ -12,6 +12,8 @@ This is **phase 4** of [the plan](PLAN.md): the mixer.
 ![The sound browser: 150 presets in six groups, with the knobs of the one being tried](docs/media/sounds.png)
 
 ![The mixer: sixteen strips with drive, EQ, chorus, ducking and sends, and the master](docs/media/mixer.png)
+
+![GENERATE: ten styles, the tracks one seed wrote, and a song built around them](docs/media/generate.png)
 
 ## Run it
 
@@ -39,11 +41,17 @@ Open <http://localhost:9433> and press Space. It needs a window about 1280 pixel
 - **Delay and reverb,** shared by the sends. The delay goes from side to side in time with the tempo.
 - **Sidechain:** any track can push the others down. It works with the key track muted, too.
 - **Master:** compressor, tape, wobble, gain, and a limiter that never lets a sample over -1 dBFS.
+- **GENERATE** (G): ten styles (house, techno, hypnotic, acid, minimal, electro, breaks, trance, chip, dub). A style and a
+  seed from 1 to 9999 write drums, bass, chords, a tune, the sounds and the mix. The same seed gives the same music.
+- **Keep, mutate, compare:** keep the tracks you like and write the rest again, move a few things, or hold two versions
+  and switch between them. It works on music made by hand, too. Tracks hold one sound for all patterns, so a new seed changes how the other patterns sound.
+- **Write a song:** takes the pattern you hear and makes an intro, builds, a break, drops and an ending from it, in empty
+  patterns. It plays from any part to the end.
 - **Undo** for every change, with the list on screen. A drag is one step.
 - **Autosave** in this browser, samples included.
 - Five colour themes (F2). F1 shows every key.
 
-GENERATE, the sample editor and the song come in later phases, so they are not on the screen.
+The sample editor, editing the song by hand and export come in later phases, so they are not on the screen.
 
 ### What a step shows
 
@@ -66,6 +74,7 @@ GENERATE, the sample editor and the song come in later phases, so they are not o
 | `core/effects.cpp` | the mixer's effects |
 | `core/synths.cpp` | the ten engines of phase 3 |
 | `docs/js/presets.js`, `trims.js` | the presets, and the measured gains that make them equally loud |
+| `docs/js/styles.js`, `generate.js` | the ten styles as rules, and what turns a seed into music |
 | `docs/js/project.js` | project data, undo, versions, autosave |
 | `docs/play/` | the screen, drawn with [Cellframe](https://github.com/saulofilho/cellframe) |
 | `docs/moodboard/` | the mood board, kept as it was |
@@ -87,8 +96,11 @@ tempos, push every knob of every engine to its corners, and check undo, old proj
 feature, a test finds every hit in the rendered sound and compares its exact sample and note. Pitched engines are
 checked for tuning over four octaves, and every preset for loudness and clipping. The effects are measured too: EQ in dB,
 the delay in samples, the reverb by the time it takes to fall 60 dB, the limiter by turning every knob at random.
+GENERATE is checked for 200 seeds of each style: the kick where the style wants it, every note in key, no two alike. A
+fingerprint fails the tests if an old seed ever changes.
 
 `node tools/ui.mjs` uses the screen with real keys and mouse in Chrome and checks what each one did.
+`node tools/seeds.mjs 1000` renders 1,000 seeds of each style and lists any that is silent or clips.
 `node tools/load.mjs` measures the CPU and fails if an engine is over its budget. `node tools/mixload.mjs` does the same with every
 effect on. `node tools/levels.mjs` measures the loudness of each engine. `node tools/presets.mjs` levels the presets again after a change to an engine or a preset, and
 `node tools/longrun.mjs 10` plays for 10 minutes in Chrome while resizing the page and counts dropouts.

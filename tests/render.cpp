@@ -30,6 +30,9 @@ int main(int argc, char** argv) {
         else if (op[0] == 'k' && get(3)) g.setStrip(int(a[0]), int(a[1]), float(a[2]));
         else if (op[0] == 'z' && get(2)) g.setMaster(int(a[0]), float(a[1]));
         else if (op[0] == 'c' && get(1)) g.setPattern(int(a[0]));
+        else if (op[0] == 'j' && get(1)) g.setSong(int(a[0]));
+        else if (op[0] == 'y' && get(3)) g.setSongRow(int(a[0]), int(a[1]), int(a[2]));
+        else if (op[0] == 'u' && get(1)) g.playSong(int(a[0]));
         else if (op[0] == 'f' && get(1)) g.setFill(a[0] != 0);
         else if (op[0] == 'q' && get(1)) g.setSeed(uint32_t(a[0]));
         else if (op[0] == 't' && get(1)) g.setTempo(float(a[0]));

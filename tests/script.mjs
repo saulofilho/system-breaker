@@ -27,6 +27,6 @@ export function script() {
   const any = (p) => (R() < 0.2 ? p.min : p.min + R() * (p.max - p.min)).toFixed(4);           // the mixer: every knob, on everything
   for (let k = 0; k < 16; k++) strip.forEach((p, i) => R() < 0.6 && o.push(`k ${k} ${i} ${any(p)}`)); master.forEach((p, i) => o.push(`z ${i} ${any(p)}`)); o.push("b 700");
   for (let i = 0; i < 120; i++) { const j = Math.floor(R() * master.length), h = Math.floor(R() * strip.length); o.push(R() < 0.3 ? `z ${j} ${any(master[j])}` : `k ${Math.floor(R() * 16)} ${h} ${any(strip[h])}`, `b ${1 + Math.floor(R() * 30)}`); if (i % 30 === 0) o.push(`t ${(60 + R() * 120).toFixed(2)}`); }
-  o.push("stop", "b 1500"); return o;
+  o.push("stop", "b 1500", "j 3", "y 0 1 1", "y 1 0 2", "y 2 1 1", "t 174", "u 0", "b 2400"); return o;                                    // a song of four bars, to its end
 }
 if (process.argv[2]) writeFileSync(process.argv[2], script().join("\n") + "\n");

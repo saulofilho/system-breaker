@@ -137,7 +137,9 @@ Each phase ends usable, with tests green and the README updated.
 5. **GENERATE.** Ten styles as rules plus a seed: house, techno, hypnotic, acid, minimal, electro, breaks, trance, chip,
    dub. Mutate, lock, compare, write a song. Same seed, same music, for ever.
    *Done when:* 1,000 seeds per style pass the checks (kick where the style wants it, notes in key, no silent track, no
-   clipping) and the user likes at least 7 of 10 by ear.
+   clipping) and the user likes at least 7 of 10 by ear. *Built 2026-12-25: 10,000 seeds, four bars of each rendered, pass
+   the checks (`tools/seeds.mjs 1000`). The user's ear has not judged it yet, so the phase is not closed. The song is written and played from any part;
+   editing it by hand stays in phase 7.*
 6. **The sample editor.** Import, mic recording, all edits without touching the original, slices, granular source,
    sort a folder of samples by sound and build a kit from it.
    *Done when:* cut, stretch and slice land on the right sample in tests; a 60 s file edits without a visible wait.

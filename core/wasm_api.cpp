@@ -29,6 +29,10 @@ API void sb_seed(unsigned s) { g.setSeed(s); }
 API int sb_pattern_now() { return g.pattern(); }
 API void sb_tempo(float bpm) { g.setTempo(bpm); }
 API void sb_play() { g.play(); }
+API void sb_song(int rows) { g.setSong(rows); }
+API void sb_song_row(int i, int p, int bars) { g.setSongRow(i, p, bars); }
+API void sb_song_play(int from) { g.playSong(from); }
+API int sb_row() { return g.songRow(); }
 API void sb_stop() { g.stop(); }
 API void sb_trigger(int k, float vel, float note) { g.trigger(k, vel, note); }
 API float* sb_sample_begin(int k) { return g.sampleBegin(k); }

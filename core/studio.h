@@ -6,7 +6,7 @@
 #include "filters.h"
 #include "effects.h"
 namespace sb {
-constexpr int kTracks = 16, kMaxSteps = 128, kBlock = 128, kPatterns = 64, kNotes = 4, kLocks = 4, kBar = 16;
+constexpr int kTracks = 16, kMaxSteps = 128, kBlock = 128, kPatterns = 64, kNotes = 4, kLocks = 4, kBar = 16, kRows = 128;
 constexpr int kVoices = 32, kSlots = 40;  // 8 spare slots let a stolen voice fade out
 constexpr int kSampleMax = 480000;        // per track: 10 s at 48 kHz, mono
 
@@ -21,7 +21,7 @@ struct Step {
 };
 struct Event {                             // something due at a place in the music, counted in steps
     double pos = 0;
-    int track = -1;                        // -1: the playhead enters a step
+    int track = -1;                        // -1: the playhead enters a step, -2: the song ends
     int count = 0; uint8_t note[kNotes] = {};
     float vel = 0, hold = 0;               // hold: steps to sustain, when the next step is tied
     bool tie = false;
@@ -86,7 +86,11 @@ public:
     void setFill(bool on) { fill_ = on; }
     void setSeed(uint32_t s) { seed_ = s; }           // same seed, same luck
     void setTempo(float bpm);
-    void play();
+    void play();                                      // the pattern, round and round
+    void setSong(int rows);
+    void setSongRow(int i, int pattern, int bars);
+    void playSong(int from);                          // the rows from here to the end, once; the last bar of each is a fill
+    int songRow() const { return shownRow_; }         // -1: no song, -2: it has ended
     void stop();
     void trigger(int track, float vel, float note);   // audition
     float* sampleBegin(int track);                    // silences the track, returns its buffer
@@ -131,7 +135,8 @@ private:
     uint8_t length_[kPatterns][kTracks];
     Event queue_[512]; int queued_ = 0;               // sorted by place
     int pattern_ = 0, nextPattern_ = -1, shown_ = 0, lastStep_ = -1, stepOffset_ = -1;
-    bool playing_ = false, fill_ = false;
+    bool playing_ = false, fill_ = false, song_ = false;
+    struct Row { uint8_t pattern = 0, bars = 4; } rows_[kRows]; int rowCount_ = 0, row_ = 0, shownRow_ = -1; int64_t rowStart_ = 0;
     int64_t clock_ = 0, next_ = 0, start_ = 0;        // samples since play; the next step to plan; where the pattern began
     double clock0_ = 0, pos0_ = 0, stepLen_ = 0;      // sample clock0_ is at place pos0_ (a tempo change moves both)
     uint32_t fired_ = 0, age_ = 0, seed_ = 1;

@@ -18,8 +18,11 @@ export class Audio {
   send(...cmds) { this.node?.port.postMessage(cmds); }
   sample(k, s) { this.node?.port.postMessage({ sample: s ? { k, data: s.data, rate: s.rate } : { k, data: new Float32Array(0), rate: 48000 } }); }
   play() { this.queue = []; this.playing = true; this.send(["seed", (Math.random() * 2 ** 32) >>> 0], ["play"]); }
+  /** Plays the song from one of its rows to the end, once. */
+  playSong(from = 0) { this.queue = []; this.playing = true; if (this.tele) this.tele.row = from; this.send(["seed", (Math.random() * 2 ** 32) >>> 0], ["song_play", from]); }
+  songCmds(P) { return [["song", P.song.length], ...P.song.map((r, i) => ["song_row", i, r.pat, r.bars])]; }
   stop() { this.playing = false; this.queue = []; this.send(["stop"]); }
-  /** [step, time, pattern] of the steps whose sound has reached the speakers. */
+  /** [step, time, pattern, row of the song or -1] of the steps whose sound has reached the speakers. */
   due() { const o = [], t = this.ctx.currentTime - (this.ctx.outputLatency || 0); while (this.queue.length && this.queue[0][1] <= t) o.push(this.queue.shift()); return o; }
   trackCmds(t, k) { const e = this.engines.findIndex((x) => x.id === t.engine); return [["engine", k, e], ...this.engines[e].params.map((p, i) => ["param", k, i, t.p[p.id]]), ...this.modCmds(t, k), ["trim", k, t.trim]]; }
   modCmds(t, k) {
