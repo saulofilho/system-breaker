@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SIXTEEN FLOORS mood board</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Rokkitt:wght@500;800&family=Sofia+Sans+Extra+Condensed:wght@600;800;900&family=Sofia+Sans:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1 id="sign" aria-label="Sixteen Floors"><span>SIXTEEN</span><span>FLOORS</span></h1>
+</header>
+<main>
+  <section class="tower" aria-label="Look A, Tower">
+    <canvas id="tower" tabindex="0" role="application" aria-label="Sequencer, 16 tracks by 32 steps. Arrow keys move, Enter toggles a step."></canvas>
+    <div class="street">
+      <button id="play" class="shop play">Play</button>
+      <div class="shop"><label for="bpm">Tempo</label><input id="bpm" type="range" min="84" max="168" value="128"><output id="bpmv">128</output></div>
+      <div class="shop bell" id="bells" role="group" aria-label="Generate a pattern"></div>
+      <button id="time" class="shop">Day</button>
+    </div>
+    <p class="hint" id="read" aria-live="polite">Click a window to switch it on, drag to paint. Arrows move, Enter toggles, 1–4 ratchet, − and = velocity, P probability, M mute.</p>
+  </section>
+
+  <section>
+    <h2>A track is a floor. A step is a window.</h2>
+    <div id="legend" class="legend"></div>
+  </section>
+
+  <section>
+    <h2>Lifts are faders</h2>
+    <p>Drag a lift. The light in the shaft is the level of that floor.</p>
+    <canvas id="lifts" class="wide" aria-label="Mixer with sixteen lifts"></canvas>
+  </section>
+
+  <section>
+    <h2>A song is a street</h2>
+    <p>Each building is a pattern. Its width is how long it plays, and its lit floors are the tracks that play.</p>
+    <canvas id="song" class="wide" role="img" aria-label="Street of eight buildings, from intro to outro"></canvas>
+  </section>
+
+  <section>
+    <h2>Dense work stays plain</h2>
+    <p>The sample editor has no building in it: a wave, cuts and numbers.</p>
+    <canvas id="wave" class="wide" role="img" aria-label="Drawing of the sample editor with eight slices"></canvas>
+  </section>
+
+  <section class="mat">
+    <div><h2>Colour</h2><div id="swatches" class="swatches"></div></div>
+    <div><h2>Lettering</h2>
+      <p class="t1">Floor 07, stairs left</p>
+      <p class="t2">Sofia Sans Extra Condensed for signs, track names and numbers. One family, wide to narrow, like the signs in a stairwell.</p>
+    </div>
+  </section>
+
+  <section class="other loom">
+    <h2>Look B: Loom</h2>
+    <p>Steps are holes punched in a loom card. A song is cards laced in a chain. Calm, printed, daylight.</p>
+    <canvas id="loom" tabindex="0" role="application" aria-label="The same pattern as a punched loom card"></canvas>
+  </section>
+  <section class="other glass">
+    <h2>Look C: Glass</h2>
+    <p>One backlit display with the unused segments still faintly there. The plainest and the most compact.</p>
+    <canvas id="glass" tabindex="0" role="application" aria-label="The same pattern on a backlit display"></canvas>
+  </section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

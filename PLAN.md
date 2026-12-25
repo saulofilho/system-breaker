@@ -1,0 +1,167 @@
+# SYSTEM BREAKER: plan
+
+A complete music studio in a desktop browser: 16 tracks, synths, drums, sampler, song, mixer, export, and a
+GENERATE button that writes a whole track. Nothing to install, no account, no server.
+
+The starting point is MY-DAW 1.9 by David Amo, an app for Miyoo handhelds. We take the *scope* as a yardstick, from its
+public product page. We do not copy its name, screens, texts, presets, demo songs or style data.
+
+- **Platform:** desktop browsers (Chrome, Edge, Firefox, Safari), window from 1280 x 720. No phone layout.
+- **Language:** interface, code and docs in English.
+- **Preview:** `launch.json` "system-breaker", port **9433**, serves `docs/`. Mood board in `docs/moodboard/`.
+- **Stack:** C++17 core compiled to WebAssembly, plain JS modules and Cellframe for the interface, no framework.
+
+## The look: text mode
+
+Chosen by the user on 2026-12-25: the look of our own **Cellframe** kit. The whole studio is one text screen of
+160 x 45 cells, scaled to the window. No page scroll, no icons, no pictures. Every part is a box with a name in its edge.
+
+- **Cellframe draws** frames, rules, buttons, radios, fields and windows. It is copied into `docs/vendor/cellframe/`.
+- **Live layers draw what moves** (pattern, meters, curves): plain cells placed on the same grid, only changed cells are
+  written. Redrawing whole Cellframe boxes on every step would drop focus and waste time.
+- **Curves and meters are painted cells**, filled in eighths, so rows meet without gaps at any font size.
+- **Five themes:** Night shift (ours: blue night, lamp, heater, television, kitchen light) and the four Cellframe themes.
+  Four family colours: drums, bass, synths, pads.
+
+| you see | it means |
+|---|---|
+| `▂▂` `▅▅` `██` | velocity |
+| `█²` `█³` `█⁴` | ratchet |
+| `?█` | probability under 100 % |
+| `██━██` | tie |
+| `··` | off |
+| dim row and `m` | mute |
+| inverted cell | cursor |
+
+The line above the keys always says the current step in words. Rooms that need more space (piano roll, sample editor,
+timeline) open full screen in the same grid; dialogs are Cellframe windows.
+
+The mood board is this screen and it plays: pattern, mixer, track knobs, GENERATE, mutate, undo and themes work on a
+small Web Audio stand-in. The SAMPLE box shows the pattern really rendered offline. SONG is only a drawing. The first
+look, a block of flats, is kept in `docs/moodboard/tower/` for reference.
+
+## What "complete" means
+
+| area | version 1.0 |
+|---|---|
+| Tracks | 16, each mono or poly (4 voices), 32 voices in total, any engine on any track |
+| Patterns | 64 per project, 1 to 128 steps per track (polymeter) |
+| Step | note or chord, velocity, tie, probability, condition (1:2, fill...), ratchet, microtiming, 4 parameter locks |
+| Drum engines | kick, snare, hat, clap, percussion (6 oscillators and noise) |
+| Synth engines | analog, acid, FM (4 operators), wavetable, harmonic, modal, supersaw, keys, string ensemble, chip |
+| Sample engines | sampler (one-shot, loop, slices), granular |
+| Per track | filter, drive, 3-band EQ, chorus, 2 LFOs, 2 envelopes, arpeggiator, sends |
+| Master | reverb, delay, compressor with sidechain, tape, limiter |
+| Editing | piano roll with scales, multi-select, copy and paste, unlimited undo within a memory cap |
+| GENERATE | 10 styles, seed shown, lock tracks, mutate, compare A/B, "write a song" |
+| Sample editor | trim, fades, normalise, reverse, pitch, stretch, fit to tempo, slice by hand or by hits, record from the mic |
+| Song | pattern rows and a timeline with audio lanes, mutes and automation |
+| Live | mutes, scenes that switch on the bar, two XY effect pads, record the performance |
+| Export | WAV 16/24/32f mix and stems, MIDI file, project file |
+| In and out | MIDI keyboards and clock where the browser has Web MIDI; computer keyboard always |
+
+Not in 1.0: phones, plugins (VST/AU), accounts, cloud, collaboration, syncing two computers.
+
+## Architecture
+
+```
+main thread                    AudioWorklet (one)               Workers
+interface (text cells)    -->  core.wasm: sequencer, voices, -> export: same core.wasm, offline
+project store, undo       <--  mixer, effects                   analysis: hits, pitch, stretch
+        |                      telemetry ~30/s
+   IndexedDB / files
+```
+
+1. **The sequencer runs inside the core, counted in samples.** The interface can freeze and the beat holds.
+2. **One command list.** Every edit is a small command `{do, undo}`; it changes the project and goes to the core by
+   `postMessage`. Undo, autosave and tests all use the same list.
+3. **One WASM module on one thread.** GitHub Pages cannot send the headers that `SharedArrayBuffer` needs, so the design
+   does not depend on it.
+4. **Export is the same core** run faster than real time in a worker, so the file is what you heard. Random choices
+   (probability, noise) come from a stored seed.
+5. **No allocation while audio runs.** Voices, delay lines and a sample pool are reserved at start. Default sample pool
+   128 MB, shown in the interface.
+6. **Parameters live in one JSON table** that generates the C++ header, the panels, the lock menu and the docs.
+7. **Projects are versioned.** Every old version keeps a migration and a test file. Autosave to IndexedDB, plus a
+   `.breaker` file (zip with JSON and WAVs), because browsers may clear storage.
+
+### Taken from ACID ENGINEER
+
+The original stays as it is. Phase 1 took the ladder, the state-variable filter, the parameter generator, the WASM
+build without a runtime and the native against WASM test, rewritten without libm so both builds match bit by bit.
+To come, in their phases: wavetable, harmonic, granular, modal, comb and formant filters, inserts, reverb and delay. New work: the multitrack engine, voice stealing across tracks, drums, FM, chip, supersaw,
+keys, ensemble, mixer, sidechain, patterns, song.
+
+### Does it fit in the CPU? Measured before phase 1
+
+`node tools/budget.mjs` runs 16 separate copies of the ACID ENGINEER core. It is heavier than the design, which shares
+one reverb and one delay. Apple M2 Pro, Node 26, 48 kHz, share of one 2.67 ms block:
+
+| case | mean | p99 |
+|---|---|---|
+| 16 tracks, 16 voices, no effects | 8 % | 10 % |
+| 16 tracks, 16 voices, chorus and reverb on every track | 11 % | 13 % |
+| 16 tracks, 64 voices, wavetable, effects | 21 % | 48 % |
+| 16 tracks, 64 voices, harmonic (the heaviest), effects | 40 % | 50 % |
+
+One run on a fast machine, in Node and not in a browser. A slower laptop is still to be measured (phase 1).
+**Budget for 1.0: the busiest demo stays under 50 % p99 on the M2 Pro.** Past the limit, the core drops voices, never
+the beat.
+
+## Phases
+
+Each phase ends usable, with tests green and the README updated.
+
+0. **Plan, mood board, CPU measure.** This document. *Built 2026-12-25; `node tools/longrun.mjs 10` is the 10-minute check.*
+1. **The pattern plays.** Multitrack core, sample-accurate sequencer, 4 drum engines, acid, analog and sampler, volume,
+   pan, mute, solo. The 16 x 32 grid with mouse and keyboard. Undo and autosave from the first day.
+   *Done when:* a 16-track pattern plays for 10 minutes with no dropout while the window is resized; native and WASM
+   renders match.
+2. **Every step detail.** Velocity, ties, probability, conditions, ratchets, microtiming, locks, polymeter to 128 steps,
+   64 patterns, multi-select, copy and paste, piano roll, arpeggiator.
+   *Done when:* a test reads the exact sample of every hit for each feature.
+3. **All the engines.** FM, wavetable, harmonic, modal, supersaw, keys, ensemble, percussion, granular, chip. Synth
+   panel, LFOs, envelopes, preset browser, 150 presets of our own.
+   *Done when:* no engine is over its share of the budget, all presets are level-matched and none clips.
+4. **The mixer.** EQ, drive, chorus, sends, sidechain, tape, limiter, meters.
+   *Done when:* the limiter holds -1 dBFS on every demo.
+5. **GENERATE.** Ten styles as rules plus a seed: house, techno, hypnotic, acid, minimal, electro, breaks, trance, chip,
+   dub. Mutate, lock, compare, write a song. Same seed, same music, for ever.
+   *Done when:* 1,000 seeds per style pass the checks (kick where the style wants it, notes in key, no silent track, no
+   clipping) and the user likes at least 7 of 10 by ear.
+6. **The sample editor.** Import, mic recording, all edits without touching the original, slices, granular source,
+   sort a folder of samples by sound and build a kit from it.
+   *Done when:* cut, stretch and slice land on the right sample in tests; a 60 s file edits without a visible wait.
+7. **Song and export.** Rows, timeline, audio lanes, automation, WAV, stems, MIDI file, project file.
+   *Done when:* the stems add up to the mix with the master effects off; a 4-minute song exports in under a minute.
+8. **Live and MIDI.** Scenes, XY pads, performance recording, Web MIDI notes, knobs and clock.
+9. **Release 1.0.** Six demo songs, guided tour, manual, shortcut sheet, offline install as a desktop web app, landing
+   page, share image, checks in Chrome, Firefox and Safari.
+
+Order matters: 1 to 4 make an instrument, 5 makes it fun, 6 and 7 make it a studio. After phase 5 it is worth showing.
+
+## Desktop interface
+
+- One window, no page scroll: transport, pattern, track, GENERATE, mixer, sample and song all in view.
+- `Space` play, arrows move, `Enter` toggle, `1`-`4` ratchet, `-` `=` velocity, `P` probability, `M` mute, `S` solo,
+  `Y` tie, `G` generate, `T` mutate, `U` or `Cmd/Ctrl+Z` undo, `F1` help, `F2` theme. Letter keys play notes in keyboard mode.
+- Drag to paint, right-click for step details, drop WAVs on a track.
+- Everything reachable by keyboard. A step is never told by colour alone. Reduced motion is respected.
+
+## Risks
+
+| risk | answer |
+|---|---|
+| It is a big project | every phase ends in something that plays; phases 6 to 8 can swap places |
+| GENERATE sounds random | few styles done well, checked by rules and then by ear; the user's ear decides |
+| Safari and Firefox lack Web MIDI or folder access | feature check, computer keyboard and normal file dialogs as the fallback |
+| Storage cleared by the browser | ask for persistent storage, remind to save the project file |
+| Stretching sounds poor | WSOLA for drums and loops first; phase vocoder only if tests by ear ask for it |
+| Text gets too small | below 1280 px wide the screen scrolls instead of shrinking; big rooms open full screen |
+| A font without the block glyphs | Cellframe checks that every glyph is one cell wide; ship a font if a system fails |
+| Style and sample rights | rules written by us, sounds made by our own engines, no transcribed songs |
+
+## The name
+
+SYSTEM BREAKER, chosen by the user on 2026-12-25 (the working title was Sixteen Floors, from the first look). A quick
+web search that day found no music software with this name; it was not a trademark search.

@@ -1,0 +1,41 @@
+// The kit and pattern a new visitor hears. Original; sounds come from the core and from the two samples made below.
+import { blank, defaults } from "./project.js";
+const bars = (s) => [...s.replace(/[ |]/g, "")].map((c) => (c === "." ? null : c === "X" ? 1 : +c / 10));
+//  name, short, family, engine, changes to the engine's defaults, level, pan, steps (velocity 1-9, X = full), notes
+const KIT = [
+  ["KICK", "KCK", 0, "kick", {}, 0.92, 0.5, "X...X...X...X...|X...X...X...X..5"],
+  ["SNARE", "SNR", 0, "snare", { snap: 0.75 }, 0.82, 0.5, "...............3|..........3..5.6"],
+  ["CLAP", "CLP", 0, "clap", {}, 0.8, 0.47, "....9.......9...|....9.......9..."],
+  ["HAT", "HAT", 0, "hat", {}, 0.52, 0.6, "8.5.8.5.8.5.8.55|8.5.8.5.8.5.8565"],
+  ["OPEN HAT", "OHT", 0, "hat", { decay: 0.32, tone: 6500 }, 0.47, 0.42, "..8...8...8...8.|..8...8...8...8."],
+  ["RIM", "RIM", 0, "snare", { tune: 400, body: 0.035, snap: 0.15, decay: 0.03 }, 0.66, 0.72, "...7..7....7....|...7..7...7..7.."],
+  ["TOM", "TOM", 0, "kick", { tune: 60, sweep: 9, sweept: 0.06, decay: 0.3, click: 0.05 }, 0.76, 0.32, "................|............8.79", [[28, 48], [30, 45], [31, 41]]],
+  ["SHAKER", "SHK", 0, "hat", { metal: 0, decay: 0.07, tone: 5200 }, 0.38, 0.7, "4365436543654365|4365436543654365"],
+  ["ACID", "ACD", 1, "acid", {}, 0.7, 0.5, "8.8X.8.8X.8.88.X|8.8X.8.8X.8X8.88", [[0, 45], [2, 45], [3, 57], [5, 45], [7, 48], [8, 45], [10, 52], [12, 45], [13, 43], [15, 55], [16, 45], [18, 45], [19, 57], [21, 45], [23, 48], [24, 45], [26, 52], [27, 60], [28, 57], [30, 43], [31, 40]]],
+  ["SUB", "SUB", 1, "analog", { sub: 1, wave: 0.2, detune: 0, cutoff: 160, res: 0, env: 6, decay: 0.24 }, 0.84, 0.5, "..8...8...8...8.|..8...8...8...8.", [[2, 33], [6, 33], [10, 33], [14, 36], [18, 33], [22, 33], [26, 31], [30, 28]]],
+  ["STAB", "STB", 2, "analog", { detune: 16, cutoff: 700, res: 0.35, env: 30, decay: 0.26 }, 0.7, 0.4, "...8......8.....|...8......8..6..", [[3, 69], [10, 67], [19, 69], [26, 72], [29, 71]]],
+  ["ARP", "ARP", 2, "analog", { wave: 1, detune: 4, sub: 0, cutoff: 1500, env: 20, decay: 0.12 }, 0.66, 0.68, "................|7.6.7.6.7.6.7.67", [[16, 81], [18, 76], [20, 72], [22, 76], [24, 81], [26, 76], [28, 74], [30, 71], [31, 74]]],
+  ["LEAD", "LED", 2, "analog", { wave: 0.6, detune: 12, cutoff: 2600, res: 0.3, env: 12, attack: 0.02, decay: 0.7 }, 0.78, 0.45, "................|........7..7..7.", [[24, 76], [27, 79], [30, 74]]],
+  ["PAD", "PAD", 3, "analog", { detune: 14, sub: 0.1, cutoff: 500, res: 0.1, env: 16, attack: 0.5, decay: 4 }, 0.62, 0.5, "7.7.7...........|7.7.7...........", [[0, 57], [2, 60], [4, 64], [16, 53], [18, 57], [20, 60]]],
+  ["VOICE", "VOX", 3, "sampler", { decay: 0.7 }, 0.74, 0.34, "..............7.|......7.........", [[14, 57], [22, 60]], "factory-voice"],
+  ["NOISE", "NOI", 3, "sampler", { attack: 0.6, decay: 5 }, 0.72, 0.6, "................|7...............", [], "factory-sweep"],
+];
+export function demo(engines) {
+  const p = blank(engines); p.bpm = 128;
+  KIT.forEach(([name, short, fam, engine, ch, level, pan, st, notes = [], sample = null], k) => {
+    const e = engines.find((x) => x.id === engine), at = new Map(notes);
+    Object.assign(p.tracks[k], { name, short, fam, engine, p: { ...defaults(e), ...ch }, level, pan, sample, steps: bars(st).map((v, s) => (v === null ? null : { v, n: at.get(s) ?? e.note })) });
+  });
+  return p;
+}
+export function factory() {
+  const rate = 44100, voice = new Float32Array(rate * 0.8), sweep = new Float32Array(rate * 2); let s = 9, a = 0, b = 0;
+  const noise = () => ((s = (s * 48271) % 2147483647) / 2147483647) * 2 - 1;
+  for (const [f, q, g] of [[700, 0.004, 1], [1150, 0.005, 0.6], [2500, 0.007, 0.25]]) {          // a sung "ah": pulses through three resonances
+    const w = (2 * Math.PI * f) / rate, r = Math.exp(-Math.PI * f * q * 12 / rate); let y1 = 0, y2 = 0, ph = 0;
+    for (let i = 0; i < voice.length; i++) { ph += (261.6 * (1 + 0.006 * Math.sin((i / rate) * 34))) / rate; let x = 0; if (ph >= 1) { ph -= 1; x = 1; } const y = x + 2 * r * Math.cos(w) * y1 - r * r * y2; y2 = y1; y1 = y; voice[i] += y * g * Math.min(1, i / 900) * Math.min(1, (voice.length - i) / 9000); }
+  }
+  for (let i = 0; i < sweep.length; i++) { const t = i / sweep.length, g = 0.02 + 0.3 * t * t; a += g * (noise() - a - 0.4 * b); b += g * a; sweep[i] = a * Math.min(1, i / 2000) * Math.min(1, (sweep.length - i) / 3000); }
+  for (const d of [voice, sweep]) { let m = 0; for (const v of d) m = Math.max(m, Math.abs(v)); for (let i = 0; i < d.length; i++) d[i] *= 0.8 / m; }
+  return new Map([["factory-voice", { name: "voice ah", rate, data: voice }], ["factory-sweep", { name: "noise sweep", rate, data: sweep }]]);
+}

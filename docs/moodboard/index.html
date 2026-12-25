@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SYSTEM BREAKER mood board</title>
+<link rel="stylesheet" href="../vendor/cellframe/cellframe.css">
+<link rel="stylesheet" href="../vendor/cellframe/themes.css">
+<link rel="stylesheet" href="style.css">
+<script defer src="../vendor/cellframe/cellframe.js"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body data-cf-theme="night-shift" data-keys="alt">
+<h1 class="cf-sr">System Breaker, a music studio in text mode</h1>
+<div id="app">
+  <div class="at bar" style="--x:0;--y:0;--w:160"> SYSTEM BREAKER</div>
+  <div class="at" style="--x:113;--y:0;--w:47;text-align:right"><button data-tui="button" id="b-theme">Theme</button> <button data-tui="button" id="b-help" data-tui-open="help">Help</button> </div>
+
+  <pre class="tui at" id="transport" data-tui="box" data-weight="double" data-cols="160" style="--x:0;--y:1">
+<button data-tui="button" id="b-play" data-default>Play</button>  TEMPO <span data-tui="input" data-cols="3" data-label="Tempo"><input id="bpm" value="128" inputmode="numeric" maxlength="3"></span>
+</pre>
+  <pre class="tui at" id="seq" data-tui="box" data-title="PATTERN 01" data-cols="120" data-rows="17" style="--x:0;--y:4"></pre>
+  <pre class="tui at" id="trk" data-tui="box" data-title="TRACK" data-cols="40" data-rows="17" style="--x:120;--y:4">
+ENGINE
+---
+CUTOFF
+RESONANCE
+LEVEL
+PAN
+DELAY
+---
+</pre>
+  <pre class="tui at" id="gen" data-tui="box" data-title="GENERATE" data-cols="38" data-rows="10" style="--x:0;--y:23">
+<label data-tui="radio"><input type="radio" name="st" value="House" checked> House</label>        <label data-tui="radio"><input type="radio" name="st" value="Techno"> Techno</label>
+<label data-tui="radio"><input type="radio" name="st" value="Acid"> Acid</label>         <label data-tui="radio"><input type="radio" name="st" value="Electro"> Electro</label>
+<label data-tui="radio"><input type="radio" name="st" value="Breaks"> Breaks</label>       <label data-tui="radio"><input type="radio" name="st" value="Dub"> Dub</label>
+---
+SEED <span data-tui="input" data-cols="6" data-label="Seed"><input id="seed" value="7" inputmode="numeric" maxlength="6"></span>  same seed,
+               same music
+---
+<button data-tui="button" id="b-gen" data-hotkey="g" data-default>Generate</button> <button data-tui="button" id="b-mut" data-hotkey="t">Mutate</button> <button data-tui="button" id="b-undo" data-hotkey="u">Undo</button>
+</pre>
+  <pre class="tui at" id="mix" data-tui="box" data-title="MIXER" data-cols="72" data-rows="10" style="--x:38;--y:23"></pre>
+  <pre class="tui at" id="smp" data-tui="box" data-title="SAMPLE" data-foot="click a slice to hear it" data-cols="50" data-rows="10" style="--x:110;--y:23"></pre>
+  <pre class="tui at" id="song" data-tui="box" data-title="SONG" data-foot="drawn example, not connected yet" data-foot-align="right" data-cols="160" data-rows="6" style="--x:0;--y:35"></pre>
+
+  <pre class="at live" id="l-top" style="--x:28;--y:2" aria-hidden="true"></pre>
+  <pre class="at live" id="l-seq" style="--x:2;--y:5" tabindex="0" role="application" aria-label="Pattern, 16 tracks by 32 steps. Arrow keys move, Enter switches a step."></pre>
+  <pre class="at live" id="l-eng" style="--x:130;--y:5"></pre>
+  <pre class="at live" id="l-knb" style="--x:132;--y:7"></pre>
+  <pre class="at live" id="l-crv" style="--x:122;--y:13" aria-hidden="true"></pre>
+  <pre class="at live" id="l-mix" style="--x:40;--y:24" aria-hidden="true"></pre>
+  <pre class="at live" id="l-smp" style="--x:112;--y:24" aria-hidden="true"></pre>
+  <pre class="at live" id="l-song" style="--x:2;--y:36" aria-hidden="true"></pre>
+  <div class="at" id="say" style="--x:1;--y:43;--w:158" aria-live="polite"></div>
+  <pre class="at bar" id="keys" style="--x:0;--y:44;--w:160"></pre>
+
+  <pre class="tui" id="help" data-tui="window" data-cf-tone="pop" data-title="HELP" data-close data-modal data-shadow data-x="center" data-y="center" hidden>
+<span class="cf-h">HOW A STEP READS</span>             <span class="cf-h">KEYS</span>
+▂▂ ▅▅ ██  velocity           Space    play, stop
+█² █³ █⁴  ratchet            Arrows   move
+?█        may not play       Enter    step on, off
+██━██     tied               1 2 3 4  ratchet
+··        off                - =      velocity
+                             P        probability
+                             Y        tie
+<span class="cf-h">MOUSE</span>                        M        mute track
+Drag paints steps.           G T U    generate, mutate, undo
+Drag knobs and faders.       F1 F2    help, theme
+---
+An earlier look, the building: <a href="tower/">open it</a>
+::center <button data-tui="button" data-hotkey="o" data-default data-cancel data-tui-close>OK</button>
+</pre>
+</div>
+</body>
+</html>

@@ -1,0 +1,41 @@
+:root{--sky:#12283B;--dusk:#C9604A;--wall:#35565A;--ink:#0C1A22;--text:#EAF1EE;--soft:#A9C0C1;--lamp:#FFC85A;--bass:#FF6B4A;--tv:#8FD8F2;--kit:#CDEB8B;--shop:#1D3640;
+ --sign:"Sofia Sans Extra Condensed","Arial Narrow",sans-serif}
+[data-time=day]{--sky:#A9D3E2;--dusk:#F4D9A6;--wall:#D88F78;--ink:#15262E;--text:#15262E;--soft:#34505A;--shop:#F3F6F4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--sky);color:var(--text);font:400 18px/1.5 "Sofia Sans",system-ui,sans-serif}
+header{background:linear-gradient(var(--sky) 30%,var(--dusk));padding:26px 40px 0;display:flex;justify-content:center}
+h1{margin:0;display:flex;gap:.22em;font:900 clamp(64px,9vw,150px)/.76 var(--sign);color:var(--lamp);letter-spacing:.005em;
+ border-bottom:6px solid var(--ink);padding-bottom:.07em}
+[data-time=day] h1{color:#C23B22}
+canvas{display:block;width:100%;touch-action:none}
+canvas:focus-visible,button:focus-visible,input:focus-visible{outline:3px solid var(--tv);outline-offset:3px}
+.tower canvas{height:calc(100vh - 7vw - 178px);min-height:480px;max-height:900px;cursor:pointer}
+main>section:not(.tower){max-width:1240px;margin:0 auto;padding:88px 40px 0}
+h2{font:800 clamp(38px,4.4vw,60px)/.95 var(--sign);margin:0 0 12px;text-wrap:balance}
+p{margin:0 0 24px;max-width:62ch}
+.street{background:var(--ink);display:grid;grid-template-columns:150px 260px 1fr 110px;gap:10px;padding:12px 40px}
+.shop{background:var(--shop);color:var(--text);border:0;border-radius:3px;min-height:60px;font:800 26px/1 var(--sign);padding:0 16px;display:flex;align-items:center;gap:12px}
+button{cursor:pointer}
+.shop.play{background:var(--lamp);color:#15262E;font-size:34px;justify-content:center}
+#time{justify-content:center}
+.shop input{flex:1;min-width:0;accent-color:var(--lamp)}
+.bell{padding:8px;gap:8px}
+.bell button{flex:1;height:44px;border:0;border-radius:3px;font:800 23px/1 var(--sign);background:var(--wall);color:var(--text)}
+.bell button:hover,#time:hover{filter:brightness(1.15)}
+.bell button[aria-pressed=true]{background:var(--tv);color:#10232C}
+.hint{padding:12px 40px 0;margin:0;max-width:none;color:var(--soft);font-size:16px;min-height:3.2em}
+.legend{display:grid;grid-template-columns:repeat(4,1fr);gap:28px 24px;margin-top:28px}
+.legend canvas{width:100%;height:96px}
+.legend b{display:block;font:800 27px/1 var(--sign);margin-top:10px}
+.legend span{color:var(--soft);font-size:16px}
+.wide{height:320px}
+#lifts{cursor:ns-resize}
+.mat{display:grid;grid-template-columns:1.25fr 1fr;gap:64px}
+.swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.swatches div{height:92px;padding:8px 10px;font:600 14px/1.25 "Sofia Sans",sans-serif;display:flex;align-items:end}
+.t1{font:900 72px/.85 var(--sign);margin-bottom:18px}
+.other canvas{height:480px;cursor:pointer}
+main>.other{max-width:none!important;margin-top:100px!important;padding:64px max(40px,calc(50vw - 580px))!important}
+.loom{background:#4E6E5D;color:#F4F7EC}.loom h2{font-family:Rokkitt,serif;font-weight:800}
+.glass{background:#24262B;color:#E6E8EA;}main>.other.glass{margin-top:0!important}.glass h2{font-family:DotGothic16,monospace;font-weight:400}
+@media(max-width:1000px){.street{grid-template-columns:1fr 2fr}.bell{grid-column:1/-1;flex-wrap:wrap}.legend{grid-template-columns:1fr 1fr}.mat{grid-template-columns:1fr}}

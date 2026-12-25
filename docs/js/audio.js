@@ -1,0 +1,34 @@
+// Between the project and the core. One core plays in the AudioWorklet; a second, silent one draws single hits.
+const here = (p) => new URL(p, import.meta.url);
+export class Audio {
+  constructor(engines, bytes) { this.engines = engines; this.bytes = bytes; this.ctx = null; this.node = null; this.playing = false; this.tele = null; this.queue = []; this.peaks = new Float32Array(16); this.load = 0; this.pv = null; this.pvSample = null; }
+  /** Needs a click or key press. `send` posts the whole project once the core exists. */
+  async start(full) {
+    this.starting ??= (async () => {
+      const ctx = new AudioContext({ latencyHint: "interactive" }); await ctx.audioWorklet.addModule(here("worklet.js"));
+      const node = new AudioWorkletNode(ctx, "breaker", { numberOfInputs: 0, outputChannelCount: [2] });
+      const ready = new Promise((ok, no) => { node.onprocessorerror = () => no(new Error("the sound core stopped")); node.port.onmessage = (e) => (e.data.ready ? ok() : this.receive(e.data)); });
+      node.port.postMessage({ init: this.bytes }); await ready; this.ctx = ctx; this.node = node; full(); node.connect(ctx.destination);
+    })().catch((e) => { this.starting = null; throw e; });
+    await this.starting; if (this.ctx.state !== "running") await this.ctx.resume();
+  }
+  receive(m) { this.tele = m; this.queue.push(...m.steps); m.peaks.forEach((p, k) => (this.peaks[k] = Math.max(this.peaks[k], p))); this.load += (m.load - this.load) * 0.1; }
+  send(...cmds) { this.node?.port.postMessage(cmds); }
+  sample(k, s) { this.node?.port.postMessage({ sample: s ? { k, data: s.data, rate: s.rate } : { k, data: new Float32Array(0), rate: 48000 } }); }
+  play() { this.queue = []; this.playing = true; this.send(["play"]); }
+  stop() { this.playing = false; this.queue = []; this.send(["stop"]); }
+  /** Steps whose sound has reached the speakers. */
+  due() { const o = [], t = this.ctx.currentTime - (this.ctx.outputLatency || 0); while (this.queue.length && this.queue[0][1] <= t) o.push(this.queue.shift()); return o; }
+  trackCmds(t, k) { const e = this.engines.findIndex((x) => x.id === t.engine); return [["engine", k, e], ...this.engines[e].params.map((p, i) => ["param", k, i, t.p[p.id]])]; }
+  /** Peaks of one hit of a track, `cols` columns over `ms`. */
+  hit(t, k, note, sample, cols, ms) {
+    if (!this.pv) { this.pv = new WebAssembly.Instance(new WebAssembly.Module(this.bytes), {}).exports; this.pv._initialize?.(); this.pv.sb_init(48000); }
+    const x = this.pv, key = sample?.data ?? null; x.sb_stop(); for (let i = 0; i < 2; i++) x.sb_process(128);
+    if (t.engine === "sampler" && this.pvSample !== key) { const n = Math.min(sample?.data.length ?? 0, x.sb_sample_max()), at = x.sb_sample_begin(0); if (n) new Float32Array(x.memory.buffer, at, n).set(sample.data.subarray(0, n)); x.sb_sample_end(0, n, sample?.rate ?? 48000); this.pvSample = key; }
+    for (const [f, , ...a] of this.trackCmds(t, 0)) x["sb_" + f](0, ...a);
+    x.sb_mix(0, 0.84, 0.5, 0, 0); x.sb_trigger(0, 0.85, note);
+    const out = new Float32Array(cols), blocks = Math.ceil((ms * 48) / 128);
+    for (let b = 0; b < blocks; b++) { x.sb_process(128); const d = new Float32Array(x.memory.buffer, x.sb_left(), 128); for (let i = 0; i < 128; i++) { const c = Math.floor(((b * 128 + i) * cols) / (blocks * 128)); out[c] = Math.max(out[c], Math.abs(d[i])); } }
+    return out;
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "engines": [
+    {"id": "kick", "label": "KICK", "note": 36, "params": [
+      {"id": "tune", "label": "TUNE", "min": 30, "max": 90, "def": 46, "unit": "Hz", "log": true},
+      {"id": "sweep", "label": "SWEEP", "min": 0, "max": 48, "def": 26, "unit": "st"},
+      {"id": "sweept", "label": "SWEEP TIME", "min": 0.004, "max": 0.2, "def": 0.03, "unit": "s", "log": true},
+      {"id": "decay", "label": "DECAY", "min": 0.05, "max": 2, "def": 0.38, "unit": "s", "log": true},
+      {"id": "click", "label": "CLICK", "min": 0, "max": 1, "def": 0.3, "unit": "%"},
+      {"id": "drive", "label": "DRIVE", "min": 0, "max": 1, "def": 0.25, "unit": "%"}]},
+    {"id": "snare", "label": "SNARE", "note": 60, "params": [
+      {"id": "tune", "label": "TUNE", "min": 90, "max": 400, "def": 185, "unit": "Hz", "log": true},
+      {"id": "body", "label": "BODY DECAY", "min": 0.02, "max": 0.6, "def": 0.12, "unit": "s", "log": true},
+      {"id": "snap", "label": "SNAP", "min": 0, "max": 1, "def": 0.6, "unit": "%"},
+      {"id": "decay", "label": "NOISE DECAY", "min": 0.02, "max": 1, "def": 0.18, "unit": "s", "log": true},
+      {"id": "tone", "label": "TONE", "min": 300, "max": 8000, "def": 1700, "unit": "Hz", "log": true}]},
+    {"id": "hat", "label": "HAT", "note": 60, "params": [
+      {"id": "tune", "label": "TUNE", "min": 200, "max": 900, "def": 430, "unit": "Hz", "log": true},
+      {"id": "metal", "label": "METAL", "min": 0, "max": 1, "def": 0.65, "unit": "%"},
+      {"id": "decay", "label": "DECAY", "min": 0.01, "max": 1.5, "def": 0.05, "unit": "s", "log": true},
+      {"id": "tone", "label": "TONE", "min": 1500, "max": 12000, "def": 7500, "unit": "Hz", "log": true}]},
+    {"id": "clap", "label": "CLAP", "note": 60, "params": [
+      {"id": "tone", "label": "TONE", "min": 500, "max": 4000, "def": 1400, "unit": "Hz", "log": true},
+      {"id": "width", "label": "WIDTH", "min": 0, "max": 1, "def": 0.55, "unit": "%"},
+      {"id": "spread", "label": "SPREAD", "min": 0.003, "max": 0.03, "def": 0.011, "unit": "s", "log": true},
+      {"id": "decay", "label": "DECAY", "min": 0.03, "max": 1, "def": 0.17, "unit": "s", "log": true}]},
+    {"id": "acid", "label": "ACID", "note": 45, "params": [
+      {"id": "wave", "label": "WAVE", "choices": ["saw", "square"], "min": 0, "max": 1, "def": 0},
+      {"id": "cutoff", "label": "CUTOFF", "min": 60, "max": 6000, "def": 420, "unit": "Hz", "log": true},
+      {"id": "res", "label": "RESONANCE", "min": 0, "max": 1, "def": 0.72, "unit": "%"},
+      {"id": "env", "label": "ENV AMOUNT", "min": 0, "max": 60, "def": 32, "unit": "st"},
+      {"id": "decay", "label": "ENV DECAY", "min": 0.03, "max": 2, "def": 0.22, "unit": "s", "log": true},
+      {"id": "accent", "label": "ACCENT", "min": 0, "max": 1, "def": 0.6, "unit": "%"},
+      {"id": "drive", "label": "DRIVE", "min": 0, "max": 1, "def": 0.3, "unit": "%"},
+      {"id": "length", "label": "LENGTH", "min": 0.03, "max": 2, "def": 0.16, "unit": "s", "log": true}]},
+    {"id": "analog", "label": "ANALOG", "note": 57, "params": [
+      {"id": "wave", "label": "SAW/SQUARE", "min": 0, "max": 1, "def": 0, "unit": "%"},
+      {"id": "detune", "label": "DETUNE", "min": 0, "max": 50, "def": 9, "unit": "ct"},
+      {"id": "sub", "label": "SUB", "min": 0, "max": 1, "def": 0.2, "unit": "%"},
+      {"id": "cutoff", "label": "CUTOFF", "min": 40, "max": 16000, "def": 1800, "unit": "Hz", "log": true},
+      {"id": "res", "label": "RESONANCE", "min": 0, "max": 1, "def": 0.2, "unit": "%"},
+      {"id": "env", "label": "ENV AMOUNT", "min": 0, "max": 60, "def": 18, "unit": "st"},
+      {"id": "attack", "label": "ATTACK", "min": 0.001, "max": 2, "def": 0.002, "unit": "s", "log": true},
+      {"id": "decay", "label": "DECAY", "min": 0.03, "max": 6, "def": 0.3, "unit": "s", "log": true}]},
+    {"id": "sampler", "label": "SAMPLER", "note": 60, "params": [
+      {"id": "start", "label": "START", "min": 0, "max": 1, "def": 0, "unit": "%"},
+      {"id": "end", "label": "END", "min": 0, "max": 1, "def": 1, "unit": "%"},
+      {"id": "tune", "label": "TUNE", "min": -24, "max": 24, "def": 0, "unit": "st"},
+      {"id": "loop", "label": "LOOP", "choices": ["off", "on"], "min": 0, "max": 1, "def": 0},
+      {"id": "attack", "label": "ATTACK", "min": 0.001, "max": 2, "def": 0.001, "unit": "s", "log": true},
+      {"id": "decay", "label": "DECAY", "min": 0.03, "max": 10, "def": 4, "unit": "s", "log": true},
+      {"id": "tone", "label": "TONE", "min": 100, "max": 18000, "def": 18000, "unit": "Hz", "log": true}]}
+  ]
+}

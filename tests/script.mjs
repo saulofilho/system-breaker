@@ -1,0 +1,24 @@
+// One list of commands, played by the native build (render.cpp) and by the WASM build (core.test.mjs).
+import { readFileSync, writeFileSync } from "node:fs";
+const { engines } = JSON.parse(readFileSync(new URL("../docs/js/params.json", import.meta.url)));
+export function script() {
+  let seed = 11; const R = () => (seed = (seed * 48271) % 2147483647) / 2147483647, o = [];
+  o.push("a 14 30000 44100", "a 15 9000 22050");                            // two samples
+  for (let k = 0; k < 16; k++) {
+    const e = k < 8 ? k % 4 : k < 14 ? 4 + (k % 2) : 6;
+    o.push(`e ${k} ${e}`, `m ${k} ${(0.5 + R() * 0.4).toFixed(3)} ${R().toFixed(3)} 0 0`);
+    for (let s = 0; s < 32; s++) if (R() < 0.45) o.push(`s ${k} ${s} 1 ${(0.3 + R() * 0.7).toFixed(3)} ${engines[e].note + Math.floor(R() * 12)}`);
+  }
+  o.push("t 133.7", "play", "b 800");
+  for (let i = 0; i < 160; i++) {                                           // turn knobs, mute, solo, change tempo and engines
+    const k = Math.floor(R() * 16), x = R();
+    if (x < 0.6) o.push(`p ${k} ${Math.floor(R() * 8)} ${(R() * (R() < 0.5 ? 1 : 2000)).toFixed(4)}`);
+    else if (x < 0.75) o.push(`m ${k} ${R().toFixed(3)} ${R().toFixed(3)} ${R() < 0.3 ? 1 : 0} ${R() < 0.1 ? 1 : 0}`);
+    else if (x < 0.85) o.push(`t ${(80 + R() * 100).toFixed(2)}`);
+    else if (x < 0.95) o.push(`g ${k} ${R().toFixed(3)} ${40 + Math.floor(R() * 40)}`);
+    else o.push(`e ${k} ${Math.floor(R() * 7)}`);
+    o.push(`b ${1 + Math.floor(R() * 60)}`);
+  }
+  o.push("stop", "b 200"); return o;
+}
+if (process.argv[2]) writeFileSync(process.argv[2], script().join("\n") + "\n");
