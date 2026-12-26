@@ -2,7 +2,7 @@
 #include "osc.h"
 namespace sb {
 namespace {
-float gPool[kTracks][kSampleMax];
+float gPool[kPool];
 }  // namespace
 
 void Studio::init(float sampleRate) {
@@ -11,7 +11,7 @@ void Studio::init(float sampleRate) {
     for (int k = 0; k < kTracks; ++k) { strips_[k].init(sr_); for (int i = 0; i < strip::count; ++i) setStrip(k, i, kStripInfo[i].def); strips_[k].settle(); }
     echo_.init(sr_); room_.init(sr_); master_.init(sr_); duck_ = duckPeak_ = 0;
     for (int i = 0; i < master::count; ++i) setMaster(i, kMasterInfo[i].def);
-    for (int k = 0; k < kTracks; ++k) { tracks_[k] = Track{}; tracks_[k].sample = gPool[k]; setEngine(k, 0); }
+    for (int k = 0; k < kTracks; ++k) { tracks_[k] = Track{}; setEngine(k, 0); }
     for (Voice& v : voices_) v = Voice{};
     for (int p = 0; p < kPatterns; ++p) clearPattern(p);
     age_ = 0; fired_ = 0; queued_ = 0; pattern_ = shown_ = 0; nextPattern_ = -1;
@@ -157,7 +157,7 @@ void Studio::spawn(int k, float vel, int note, int index, int hold, const Locks*
     *slot = Voice{};
     Voice& v = *slot;
     v.on = true; v.track = k; v.engine = t.engine; v.age = ++age_; v.hit = t.hit; v.index = index; v.hold = hold;
-    v.vel = vel; v.note = v.target = float(note); v.hz = midiHz(v.note);
+    v.vel = vel; v.note = v.target = v.note0 = float(note); v.hz = midiHz(v.note);
     if (locks) v.locks = *locks;
     v.rnd.s = 0x9E3779B9u * (v.age + 1u) | 1u;
     v.env = v.env2 = 1.f; v.cut = -1.f;
@@ -168,7 +168,9 @@ void Studio::spawn(int k, float vel, int note, int index, int hold, const Locks*
     if (t.engine == kSampler) {
         float from = t.p[p_sampler::start];
         for (int i = 0; i < v.locks.n; ++i) if (v.locks.index[i] == p_sampler::start) from = v.locks.value[i];
-        v.pos = double(clampf(from, 0.f, .999f)) * t.sampleLen;
+        double a = 0, b = t.sampleLen;
+        if (t.slices) { v.slice = ((note - 60) % t.slices + t.slices) % t.slices; a = t.slice[v.slice]; if (v.slice + 1 < t.slices) b = t.slice[v.slice + 1]; }
+        v.pos = a + double(clampf(from, 0.f, .999f)) * (b - a);
     }
 }
 
@@ -254,17 +256,28 @@ void Studio::fire(const Event& e) {
     }
 }
 
-float* Studio::sampleBegin(int k) {
+// The pool never moves what is in it, so a sample that plays is never disturbed: each new one takes the first gap that fits.
+float* Studio::sampleBegin(int k, int len) {
     if (k < 0 || k >= kTracks) return nullptr;
     for (Voice& v : voices_) if (v.track == k && (v.engine == kSampler || v.engine == kGrain)) v.on = false;
-    tracks_[k].sampleLen = 0;
-    return tracks_[k].sample;
+    Track& t = tracks_[k];
+    t.sampleLen = t.sampleCap = t.slices = 0; t.sample = nullptr;
+    if (len < 1 || len > kSampleMax) return nullptr;
+    for (int at = 0; at + len <= kPool;) {
+        const Track* hit = nullptr;
+        for (const Track& o : tracks_) if (o.sampleCap && at < o.sampleAt + o.sampleCap && o.sampleAt < at + len) { hit = &o; break; }
+        if (!hit) { t.sampleAt = at; t.sampleCap = len; return t.sample = gPool + at; }
+        at = hit->sampleAt + hit->sampleCap;
+    }
+    return nullptr;
 }
 void Studio::sampleEnd(int k, int len, float rate) {
     if (k < 0 || k >= kTracks) return;
-    tracks_[k].sampleLen = len < 0 ? 0 : (len > kSampleMax ? kSampleMax : len);
+    tracks_[k].sampleLen = len < 0 ? 0 : (len > tracks_[k].sampleCap ? tracks_[k].sampleCap : len);
     tracks_[k].sampleRate = clampf(rate, 4000.f, 192000.f);
 }
+void Studio::setSlice(int k, int i, int at) { if (k >= 0 && k < kTracks && i >= 0 && i < kSlices) tracks_[k].slice[i] = at < 0 ? 0 : (at > tracks_[k].sampleLen ? tracks_[k].sampleLen : at); }
+void Studio::setSlices(int k, int n) { if (k >= 0 && k < kTracks) tracks_[k].slices = n < 0 ? 0 : (n > kSlices ? kSlices : n); }
 
 float Studio::wobble(const Lfo& l, const Voice& v, int k, int i, int at) const {
     const double inc = l.sync ? 1.0 / (double(l.rate) * stepLen_) : double(l.rate) / double(sr_);
@@ -430,8 +443,10 @@ void Studio::voice(Voice& v, float* out, int n, int at) {
         case kSampler: {
             using namespace p_sampler;
             const int len = t.sampleLen;
-            const double from = double(clampf(p[start], 0.f, .999f)) * len, to = double(p[end]) * len;
-            const double inc = double(t.sampleRate / sr_ * semis(note - 60.f + p[tune]));
+            double a0 = 0, b0 = len;
+            if (v.slice >= 0 && v.slice < t.slices) { a0 = t.slice[v.slice]; if (v.slice + 1 < t.slices) b0 = t.slice[v.slice + 1]; }
+            const double from = a0 + double(clampf(p[start], 0.f, .999f)) * (b0 - a0), to = a0 + double(p[end]) * (b0 - a0);
+            const double inc = double(t.sampleRate / sr_ * semis((v.slice < 0 ? note : 60.f + note - v.note0) - 60.f + p[tune]));
             const float d = decay60(p[decay], sr_), up = 1.f / (p[attack] * sr_);
             const bool loops = p[loop] >= .5f && to - from > 32.0;
             v.f1.set(p[tone], .7f, sr_);

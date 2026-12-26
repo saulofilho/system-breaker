@@ -1,9 +1,9 @@
 # SYSTEM BREAKER
 
 A music studio in text mode, for desktop browsers. 16 tracks, 64 patterns of up to 128 steps, 17 sound
-engines, 150 presets, a mixer with effects and a generator that writes patterns and whole songs, on one screen of 160 x 45 characters. The sound comes from a C++ core compiled to WebAssembly. No account, no server, nothing to install.
+engines, 150 presets, a sample editor, a mixer with effects and a generator that writes patterns and whole songs, on one screen of 160 x 45 characters. The sound comes from a C++ core compiled to WebAssembly. No account, no server, nothing to install.
 
-This is **phase 5** of [the plan](PLAN.md): GENERATE.
+This is **phase 6** of [the plan](PLAN.md): the sample editor.
 
 ![The studio: pattern, track, project, mixer and sample panels in text mode](docs/media/studio.png)
 
@@ -14,6 +14,8 @@ This is **phase 5** of [the plan](PLAN.md): GENERATE.
 ![The mixer: sixteen strips with drive, EQ, chorus, ducking and sends, and the master](docs/media/mixer.png)
 
 ![GENERATE: ten styles, the tracks one seed wrote, and a song built around them](docs/media/generate.png)
+
+![The sample editor: the original in slices above, its settings and what really plays below](docs/media/sample.png)
 
 ## Run it
 
@@ -36,7 +38,14 @@ Open <http://localhost:9433> and press Space. It needs a window about 1280 pixel
   wavetable, harmonic, modal, supersaw, keys, ensemble, chip. From a sample: sampler, granular.
 - **Sounds** (B): 150 presets in six groups. The arrows try them on the track, Enter keeps one, Escape goes back.
 - **Movement** (V): 2 LFOs and 2 envelopes per track. Each moves a knob, the pitch or the volume. LFOs follow the tempo or run free.
-- **Sampler:** drop a WAV on a track, or press W. The first 10 seconds at 48 kHz are used, in mono.
+- **Samples:** drop a sound on a track, press W, or record from the microphone. Up to 60 seconds each, in mono, and 128 MB
+  for all tracks together.
+- **Sample editor** (C): start, end, fades, gain, normalise, reverse, pitch without changing the length, stretch without
+  changing the pitch, fit to a number of steps at any tempo. The original is never changed.
+- **Slices:** at the hits, in equal parts, or by hand, up to 64. Each one plays on its own note, from C4 up. N writes them
+  into the pattern as steps.
+- **A folder of sounds** (O in the editor): sorted by how they sound into kicks, snares, claps, hats and so on, and K builds
+  a kit from them. The sorting was tuned on this studio's own drum sounds, so expect some surprises with yours.
 - **Mixer** (X): level, pan, mute, solo and a meter per track, and on each one drive, 3-band EQ, chorus, ducking and two sends.
 - **Delay and reverb,** shared by the sends. The delay goes from side to side in time with the tempo.
 - **Sidechain:** any track can push the others down. It works with the key track muted, too.
@@ -51,7 +60,7 @@ Open <http://localhost:9433> and press Space. It needs a window about 1280 pixel
 - **Autosave** in this browser, samples included.
 - Five colour themes (F2). F1 shows every key.
 
-The sample editor, editing the song by hand and export come in later phases, so they are not on the screen.
+Editing the song by hand and export come in later phases, so they are not on the screen.
 
 ### What a step shows
 
@@ -75,6 +84,8 @@ The sample editor, editing the song by hand and export come in later phases, so 
 | `core/synths.cpp` | the ten engines of phase 3 |
 | `docs/js/presets.js`, `trims.js` | the presets, and the measured gains that make them equally loud |
 | `docs/js/styles.js`, `generate.js` | the ten styles as rules, and what turns a seed into music |
+| `docs/js/sample.js`, `sample-worker.js` | the arithmetic of the sample editor, and the Worker it runs in |
+| `docs/js/kit.js` | sorts sounds by how they sound and picks a kit |
 | `docs/js/project.js` | project data, undo, versions, autosave |
 | `docs/play/` | the screen, drawn with [Cellframe](https://github.com/saulofilho/cellframe) |
 | `docs/moodboard/` | the mood board, kept as it was |
@@ -97,7 +108,8 @@ feature, a test finds every hit in the rendered sound and compares its exact sam
 checked for tuning over four octaves, and every preset for loudness and clipping. The effects are measured too: EQ in dB,
 the delay in samples, the reverb by the time it takes to fall 60 dB, the limiter by turning every knob at random.
 GENERATE is checked for 200 seeds of each style: the kick where the style wants it, every note in key, no two alike. A
-fingerprint fails the tests if an old seed ever changes.
+fingerprint fails the tests if an old seed ever changes. For the sample editor, cuts, stretches and slices are compared
+sample by sample, in the arithmetic and in the sound the core makes.
 
 `node tools/ui.mjs` uses the screen with real keys and mouse in Chrome and checks what each one did.
 `node tools/seeds.mjs 1000` renders 1,000 seeds of each style and lists any that is silent or clips.

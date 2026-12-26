@@ -142,7 +142,10 @@ Each phase ends usable, with tests green and the README updated.
    editing it by hand stays in phase 7.*
 6. **The sample editor.** Import, mic recording, all edits without touching the original, slices, granular source,
    sort a folder of samples by sound and build a kit from it.
-   *Done when:* cut, stretch and slice land on the right sample in tests; a 60 s file edits without a visible wait.
+   *Done when:* cut, stretch and slice land on the right sample in tests; a 60 s file edits without a visible wait. *Done 2026-12-25: slices keep
+   their exact sample at every stretch tested. In Chrome, with the pattern playing, 60 s take 0.02 to 0.27 s to edit, off the
+   page and with no dropout. The microphone was tested with a tone in its place, not with a real one, and the sorting of a
+   folder only with sounds made here.*
 7. **Song and export.** Rows, timeline, audio lanes, automation, WAV, stems, MIDI file, project file.
    *Done when:* the stems add up to the mix with the master effects off; a 4-minute song exports in under a minute.
 8. **Live and MIDI.** Scenes, XY pads, performance recording, Web MIDI notes, knobs and clock.

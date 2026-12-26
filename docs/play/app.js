@@ -1,7 +1,8 @@
 // The studio's screen: 160 x 45 text cells. Cellframe draws the frames and controls; the layers here draw what moves.
 import { History, load, defaults, restore, saveProject, saveSample, keepOld, emptyPattern, isEmpty, TRACKS, PATTERNS, MAX_STEPS, NOTES, LOCKS, WHEN, ARP, SCALES, VERSION, still, targetsOf } from "../js/project.js";
 import { demo, factory } from "../js/demo.js";
-import { Audio } from "../js/audio.js"; import { presets, CATEGORIES } from "../js/presets.js"; import { STYLES, AMOUNTS, generateInto, mutateInto, otherSlot, songInto, kept } from "../js/generate.js";
+import { Audio } from "../js/audio.js"; import { presets, CATEGORIES } from "../js/presets.js"; import { STYLES, AMOUNTS, generateInto, mutateInto, otherSlot, songInto, kept, partOf } from "../js/generate.js";
+import { raw, region, isPlain, keyOf, hits, parts, outline, slicesToSteps, MAX_SECONDS, SLICES, PITCH, STRETCH, FITS } from "../js/sample.js"; import { features, kindOf, pickKit, KINDS } from "../js/kit.js";
 const $ = (id) => document.getElementById(id), app = $("app"), CF = () => window.Cellframe;
 const url = (p) => new URL(p, import.meta.url);
 const say = (t) => ($("say").textContent = t), clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -18,10 +19,27 @@ const PAGE = 32, NONE = emptyPattern();                        // NONE stands fo
 let cur = [8, 0], anchor = null, pat = 0, par = 0, fld = 1, lock = false, now = null, dirty = true, hitDirty = true, gesture = 0, saveT = 0, savedAt = null, clip = null;
 const level = new Float32Array(TRACKS), H = new History(first, changed), P = H.p, T = () => P.tracks[cur[0]], Q = () => P.pats[pat] ?? NONE, row = (k = cur[0]) => Q().steps[k], at = () => row()[cur[1]], base = () => Math.floor(cur[1] / PAGE) * PAGE;
 const mixCmd = (k) => ["mix", k, P.tracks[k].level, P.tracks[k].pan, +P.tracks[k].mute, +P.tracks[k].solo];
-const setSample = (k) => audio.sample(k, samples.get(P.tracks[k].sample));
+// Samples as they are heard. An edited one is cooked in a Worker; until it is ready the old sound goes on.
+const cooked = new Map(), sent = Array(TRACKS).fill(null), held = Array(TRACKS).fill(null), known = new Set(), chef = new Worker(url("../js/sample-worker.js"), { type: "module" }); let cooking = null, tidy = 0;
+function dish(t) {
+  const s = usesSample(t) && samples.get(t.sample); if (!s) return null; const key = keyOf(t.sample, t.cut, P.bpm); if (isPlain(t.cut)) return { key, data: s.data, rate: s.rate, marks: (t.cut?.marks ?? []).filter((m) => m < s.data.length), ratio: 1 };
+  const c = cooked.get(key); if (!c) return null; cooked.delete(key); cooked.set(key, c); return { key, rate: s.rate, ...c };
+}
+function cook() {
+  if (cooking) return; const t = [P.tracks[cur[0]], ...P.tracks].find((x) => usesSample(x) && samples.has(x.sample) && !dish(x)); if (!t) return;
+  const s = samples.get(t.sample); if (!known.has(t.sample)) { known.add(t.sample); chef.postMessage({ id: t.sample, data: s.data, rate: s.rate }); } cooking = keyOf(t.sample, t.cut, P.bpm); chef.postMessage({ key: cooking, id: t.sample, cut: t.cut, bpm: P.bpm });
+}
+chef.onmessage = ({ data: { key, ...d } }) => { cooked.set(key, d); while (cooked.size > 24) cooked.delete(cooked.keys().next().value); cooking = null; for (let k = 0; k < TRACKS; k++) setSample(k); hitDirty = dirty = true; };
+chef.onerror = (e) => { console.error(e.message); cooking = null; say("This edit could not be made."); };
+function setSample(k) {
+  const t = P.tracks[k], d = dish(t); if (!d && usesSample(t) && samples.has(t.sample)) return cook(); cook(); if (!audio.node) return; const key = d?.key ?? ""; if (sent[k] === key) return;
+  if (d && held[k] === d.data) audio.send(...audio.sliceCmds(k, d.marks)); else audio.sample(k, d); sent[k] = key; held[k] = d?.data ?? null;
+}
+// No gap was long enough: empty the pool and pack it again, once. If that fails there is truly no room.
+audio.onfull = (k) => { if (Date.now() - tidy < 3000) return say(`${P.tracks[k].name} stays silent: all samples together may take 128 MB.`); tidy = Date.now(); for (let j = 0; j < TRACKS; j++) audio.sample(j, null); sent.fill(null); held.fill(null); for (let j = 0; j < TRACKS; j++) setSample(j); };
 function changed(path) {
   const [root, k, what, x, y] = path; dirty = true;
-  if (root === "bpm") { audio.send(["tempo", P.bpm]); $("bpm").value = P.bpm; }
+  if (root === "bpm") { audio.send(["tempo", P.bpm]); $("bpm").value = P.bpm; if (P.tracks.some((t) => t.cut?.fit)) for (let j = 0; j < TRACKS; j++) setSample(j); }
   else if (root === "master") audio.send(...(k === undefined ? audio.masterCmds(P) : [["master", fx.master.findIndex((p) => p.id === k), P.master[k]]]));
   else if (root === "song") audio.send(...audio.songCmds(P)); else if (root === "gen" || what === "keep") {}
   else if (root === "pats") {
@@ -29,10 +47,10 @@ function changed(path) {
     else audio.send(...audio.stepCmds(engOf(P.tracks[x]), k, x, y, P.pats[k].steps[x][y]));
     if (k === pat && x === cur[0]) hitDirty = true;
   }
-  else if (what === "engine" || (what === "p" && x === undefined)) { audio.send(...audio.trackCmds(P.tracks[k], k)); hitDirty = true; }
+  else if (what === "engine" || (what === "p" && x === undefined)) { audio.send(...audio.trackCmds(P.tracks[k], k)); if (what === "engine") setSample(k); hitDirty = true; }
   else if (what === "p") { audio.send(["param", k, engOf(P.tracks[k]).params.findIndex((p) => p.id === x), P.tracks[k].p[x]]); hitDirty = true; }
   else if (what === "m" || what === "trim") { audio.send(...audio.modCmds(P.tracks[k], k), ["trim", k, P.tracks[k].trim]); hitDirty = true; }
-  else if (what === "sample") { setSample(k); hitDirty = true; }
+  else if (what === "sample" || what === "cut") { setSample(k); hitDirty = true; }
   else if (what === "fx") audio.send(...(x === undefined ? audio.stripCmds(P.tracks[k], k) : [["strip", k, fx.strip.findIndex((p) => p.id === x), P.tracks[k].fx[x]]]));
   else if (["level", "pan", "mute", "solo"].includes(what)) audio.send(mixCmd(k));
   else if (["arp", "every", "oct"].includes(what)) audio.send(audio.arpCmd(P.tracks[k], k));
@@ -41,6 +59,7 @@ function changed(path) {
 async function save() { clearTimeout(saveT); saveT = 0; if (!canSave) return; try { await saveProject(P); savedAt = new Date(); } catch (e) { console.warn(e); canSave = false; say("This browser does not let the page keep your work."); } dirty = true; }
 addEventListener("visibilitychange", () => document.hidden && saveT && save()); addEventListener("pagehide", () => saveT && save());
 function everything() {
+  sent.fill(null); held.fill(null);
   audio.send(["tempo", P.bpm], ["pattern", pat], ...audio.masterCmds(P), ...audio.songCmds(P)); P.pats.forEach((q, i) => q && audio.send(...audio.patCmds(P, i)));
   for (let k = 0; k < TRACKS; k++) { audio.send(...audio.trackCmds(P.tracks[k], k), ...audio.stripCmds(P.tracks[k], k), mixCmd(k), audio.arpCmd(P.tracks[k], k)); setSample(k); }
 }
@@ -95,7 +114,7 @@ function drawTrack() {
     const p = e.params[i]; if (!p) return ""; const own = p.id in locks, v = own ? locks[p.id] : t.p[p.id], n = Math.round(toBar(p, v) * PW * 8), full = Math.floor(n / 8), part = "▏▎▍▌▋▊▉"[(n % 8) - 1] ?? "";
     return sp(focus && par === i ? "sel" : "", pad(p.label, PL - 1)) + (c?.l && p.id in c.l ? sp("ac", "*") : " ") + sp(own ? "ac" : f, "█".repeat(full) + part) + sp("q", "·".repeat(PW - full - (part ? 1 : 0))) + show(p, v).padStart(9);
   }));
-  if (hitDirty) { hitDirty = false; hit = audio.hit(t, k, noteOf(k), samples.get(t.sample), HW, HM); }
+  if (hitDirty) { hitDirty = false; hit = audio.hit(t, k, noteOf(k), dish(t), HW, HM); }
   const top = Math.max(0.25, ...hit), out = [sp("e", "─".repeat(HW))]; for (let y = 4; y >= 0; y--) out.push([...hit].map((v) => fill(f, Math.round((v / top) * 40 - y * 8))).join("")); out[5] = out[5] || " ";
   rows("l-hit", out); title("trk", lock ? `STEP ${cur[1] + 1} OF ${t.name}` : "TRACK " + two(k + 1), lock ? "locks: this step only" : `one hit, ${HM} ms`);
 }
@@ -249,7 +268,7 @@ const undo = () => { const l = H.undo(); say(l ? "Undone: " + l : "Nothing to un
 let busy = false;
 async function toggle() { if (busy) return; busy = true; try { if (audio.playing) { audio.stop(); now = null; } else if (await sound()) { audio.send(["pattern", pat]); audio.play(); } CF().set($("b-play"), audio.playing ? "Stop" : "Play"); } finally { busy = false; dirty = true; } }
 function whole(label, p) { edit(label, [["bpm", "root", "scale", "master", "gen", "song"].map((x) => [[x], p[x]]), p.tracks.flatMap((t, k) => Object.entries(t).map(([w, v]) => [["tracks", k, w], v])), p.pats.map((q, i) => [["pats", i], q])].flat()); }
-function room(name) { app.classList.toggle("room", !!name); app.classList.toggle("rolling", name === "roll"); app.classList.toggle("browsing", name === "sounds"); app.classList.toggle("mixing", name === "desk"); app.classList.toggle("writing", name === "gen"); writing = name === "gen"; rolling = name === "roll"; browsing = name === "sounds"; mixing = name === "desk"; title("roll", { sounds: "SOUNDS", desk: "MIXER", gen: "GENERATE" }[name] ?? "PIANO ROLL"); if (name) CF().refresh(); $({ roll: "l-roll", sounds: "l-brow", desk: "l-desk", gen: "l-gen" }[name] ?? "l-seq").focus({ preventScroll: true }); dirty = true; }
+function room(name) { app.classList.toggle("room", !!name); app.classList.toggle("rolling", name === "roll"); app.classList.toggle("browsing", name === "sounds"); app.classList.toggle("mixing", name === "desk"); app.classList.toggle("writing", name === "gen"); writing = name === "gen"; app.classList.toggle("cutting", name === "cut"); cutting = name === "cut"; rolling = name === "roll"; browsing = name === "sounds"; mixing = name === "desk"; title("roll", { sounds: "SOUNDS", desk: "MIXER", gen: "GENERATE", cut: "SAMPLE" }[name] ?? "PIANO ROLL"); if (name) CF().refresh(); $({ roll: "l-roll", sounds: "l-brow", desk: "l-desk", gen: "l-gen", cut: "l-cut" }[name] ?? "l-seq").focus({ preventScroll: true }); dirty = true; }
 function roll(on) { if (on) { anchor = null; pitch = at()?.n[0] ?? noteOf(cur[0]); low = pitch - 13; room("roll"); say("Piano roll. Escape goes back."); } else { room(null); tellStep(); } }
 
 // ---------- the mixer room ----------
@@ -325,7 +344,7 @@ function drawGen() {
   for (let i = 0; i < TRACKS; i++) { const k = TRACKS - 1 - i, t = P.tracks[k], n = nowOn(k), f = "f" + t.fam, r = Q().steps[k], len = Q().len[k], b = n >= 0 ? Math.floor(n / PAGE) * PAGE : 0, any = r.slice(0, len).some(Boolean);
     R.push(sp(gat[0] === 1 && gat[1] === i ? "sel" : any ? f : "q", `${two(k + 1)} ${pad(t.name, 9)}`) + " " + sp(t.keep ? "inv ac" : "q", t.keep ? "[KEEP]" : "[keep]") + "  " + sp(any ? "" : "q", pad(any ? t.pre ?? engOf(t).label : "rests", 16)) + " " + Array.from({ length: PAGE }, (_, s) => { const c = b + s < len ? r[b + s] : null; return sp((c ? f : "q") + (n === b + s ? " now" : ""), c ? LV[Math.max(1, Math.round(c.v * 8))] : b + s < len ? (s % 4 ? "·" : "∙") : " ") + (s % 4 === 3 ? " " : ""); }).join("")); }
   const out = Array.from({ length: 17 }, (_, i) => (L[i] ?? " ".repeat(GS - 2)) + "  " + (R[i] ?? "")); out.push("", GO.map(([k, l]) => sp("e", "[ ") + sp("ac", k) + " " + sp("hi", l) + sp("e", " ]")).join("  "), sp("e", "─".repeat(SW)));
-  const song = P.song, all = song.reduce((n, r) => n + r.bars, 0), cols = songCols(), live = audio.playing && now?.row >= 0 ? now.row : -1;
+  const song = P.song, all = song.reduce((n, r) => n + r.bars, 0), cols = songCols(), live = audio.playing && now?.row >= 0 && now.row < song.length ? now.row : -1;
   if (!song.length) out.push(sp("ac", "SONG"), "", sp("e", "No song yet. W takes this pattern and writes the rest around it: an intro, a build, a break, a drop, an ending."), "", "", "", "", "", "", "");
   else {
     out.push(sp("ac", "SONG") + sp("e", `   ${song.length} parts, ${all} bars, ${mins(all)}`), "");
@@ -337,6 +356,93 @@ function drawGen() {
   out.push(sp("e", pad("Arrows Move   Enter Write, keep or play from here   0-9 Seed   K Keep   M Mute   S Solo   Space Pattern   U Undo   Esc Back", SW))); rows("l-gen", out);
 }
 
+// ---------- the sample editor ----------
+// The wave of the original above, its settings below left, what really plays below right. cr is the row: -1 is the wave. cx is the cursor, vw the part of the wave in view, both in samples of the original.
+let cutting = false, listing = false, cr = -1, cx = 0, vw = [0, 1], sense = 0.5, rec = null, asking = false, seenOf = null, edge = null; const CW = 154, CB = 16, CL = 12, RX = 58, RW = 96;
+const orig = () => (usesSample(T()) ? samples.get(T().sample) : null), cutOf = () => T().cut ?? raw(), ss = (n, rate) => (n / rate).toFixed(n / rate < 10 ? 3 : 2) + " s", sayCut = () => { const F = CROWS[cr]; if (F) say(`${T().name}, ${F.l.toLowerCase()}: ${F.v()}`); dirty = true; };
+const setCut = (label, o, merge) => edit(`${T().name} ${label}`, [[tp("cut"), { ...cutOf(), ...o }]], merge), reg = () => region(cutOf(), orig()?.data.length ?? 2), sorted = (l) => [...new Set(l.map(Math.round))].sort((a, b) => a - b).slice(0, SLICES - 1);
+const inside = () => { const [a, b] = reg(); return cutOf().marks.filter((m) => m > a && m < b); };
+function findHits() { const s = orig(), [a, b] = reg(), m = hits(s.data.subarray(a, b), s.rate, sense).filter((h) => h > s.rate * 0.02).map((h) => h + a); setCut("slices at the hits", { marks: sorted(m) }, "sense"); }
+function equalParts(n) { const [a, b] = reg(); setCut(n > 1 ? `in ${n} parts` : "in one piece", { marks: n > 1 ? sorted(parts(a, b, n)) : [] }, "parts"); }
+const place = (which, v, m) => { const n = orig().data.length, [a, b] = reg(); setCut(which, which === "start" ? { from: Math.round(clamp(v, 0, b - 2)) } : { to: v >= n ? null : Math.round(clamp(v, a + 2, n)) }, m); };
+const secs = (l, key) => ({ l, v: () => ss(cutOf()[key], 1), bar: () => Math.sqrt(cutOf()[key] / 10), go: (d, big, m) => setCut(l.toLowerCase(), { [key]: clamp(Math.round((cutOf()[key] + d * (big ? 0.1 : 0.005)) * 1000) / 1000, 0, MAX_SECONDS) }, m), set: (x, m) => setCut(l.toLowerCase(), { [key]: Math.round(clamp(x) ** 2 * 10000) / 1000 }, m), def: () => setCut(l.toLowerCase() + " off", { [key]: 0 }) });
+const sw = (l, key) => ({ l, v: () => (cutOf()[key] ? "yes" : "no"), go: (d) => setCut(`${l.toLowerCase()} ${d > 0 ? "on" : "off"}`, { [key]: d > 0 }), flip: () => setCut(`${l.toLowerCase()} ${cutOf()[key] ? "off" : "on"}`, { [key]: !cutOf()[key] }) });
+const span = () => orig().data.length, CROWS = [
+  { l: "START", v: () => ss(reg()[0], orig().rate), bar: () => reg()[0] / span(), go: (d, big, m) => place("start", reg()[0] + d * orig().rate * (big ? 0.1 : 0.002), m), set: (x, m) => place("start", clamp(x) * span(), m), def: () => place("start", 0) },
+  { l: "END", v: () => ss(reg()[1], orig().rate), bar: () => reg()[1] / span(), go: (d, big, m) => place("end", reg()[1] + d * orig().rate * (big ? 0.1 : 0.002), m), set: (x, m) => place("end", clamp(x) * span(), m), def: () => place("end", span()) },
+  secs("FADE IN", "fin"), secs("FADE OUT", "fout"),
+  { l: "GAIN", v: () => (cutOf().gain > 0 ? "+" : "") + cutOf().gain.toFixed(1) + " dB", bar: () => (cutOf().gain + 24) / 48, go: (d, big, m) => setCut("gain", { gain: clamp(cutOf().gain + d * (big ? 3 : 0.5), -24, 24) }, m), set: (x, m) => setCut("gain", { gain: Math.round(clamp(x) * 96) / 2 - 24 }, m), def: () => setCut("gain", { gain: 0 }) },
+  sw("NORMALISE", "norm"), sw("REVERSE", "rev"),
+  { l: "PITCH", v: () => (cutOf().pitch > 0 ? "+" : "") + cutOf().pitch.toFixed(1) + " st", bar: () => (cutOf().pitch / PITCH + 1) / 2, go: (d, big, m) => setCut("pitch", { pitch: clamp(Math.round((cutOf().pitch + d * (big ? 1 : 0.1)) * 10) / 10, -PITCH, PITCH) }, m), set: (x, m) => setCut("pitch", { pitch: Math.round((clamp(x) * 2 - 1) * PITCH) }, m), def: () => setCut("pitch", { pitch: 0 }) },
+  { l: "STRETCH", v: () => (cutOf().fit ? "by the fit" : cutOf().stretch.toFixed(2) + " x"), bar: () => (Math.log2(cutOf().fit ? 1 : cutOf().stretch) + 2) / 4, go: (d, big, m) => setCut("stretch", { fit: 0, stretch: clamp(Math.round((cutOf().stretch + d * (big ? 0.1 : 0.01)) * 100) / 100, ...STRETCH) }, m), set: (x, m) => setCut("stretch", { fit: 0, stretch: Math.round(2 ** (clamp(x) * 4 - 2) * 100) / 100 }, m), def: () => setCut("stretch", { fit: 0, stretch: 1 }) },
+  { l: "FIT", v: () => (cutOf().fit ? `${cutOf().fit} steps` : "off"), go: (d, big, m) => { const f = cutOf().fit, [a, b] = reg(), now = ((b - a) / orig().rate) * (P.bpm / 15); setCut("fit to the tempo", { fit: f ? near(FITS, FITS.indexOf(f), d) : d > 0 ? FITS.slice(1).reduce((x, y) => (Math.abs(Math.log(y / now)) < Math.abs(Math.log(x / now)) - 1e-6 ? y : x)) : 0 }, m); }, def: () => setCut("fit off", { fit: 0 }) },
+  { l: "HITS", v: () => `${Math.round(sense * 100)} %`, bar: () => sense, go: (d, big) => { sense = clamp(sense + d * (big ? 0.2 : 0.05)); findHits(); }, set: (x) => { sense = Math.round(clamp(x) * 20) / 20; findHits(); }, def: () => { sense = 0.5; findHits(); } },
+  { l: "SLICES", v: () => { const n = inside().length + 1; return n > 1 ? String(n) : "one piece"; }, go: (d) => equalParts(clamp((inside().length + 1 === 1 && d > 0 ? 1 : inside().length + 1) + d, 1, SLICES)), def: () => equalParts(1) },
+];
+const CGO = [["Enter", "Hear", () => hearSlice()], ["I", "Mark", () => mark()], ["N", "Slices to steps", () => toSteps()], ["R", "Record", () => record()], ["O", "Open a folder", () => $("folder").click()], ["W", "Load WAV", () => $("file").click()]], cgoAt = []; { let x = 0; for (const [k, l] of CGO) { const n = k.length + l.length + 5; cgoAt.push([x, x + n]); x += n + 2; } }
+function openCut(on = !cutting) { if (on) { listing = false; cr = -1; room("cut"); say(orig() ? `${T().name} plays ${orig().name}. The original is never changed.` : `${T().name} has no sample yet. W loads one, R records, O opens a folder.`); } else { if (rec) record(); listing = false; room(null); tellStep(); } }
+/** A slice's number in the sound that plays: a reversed sample counts from the other end. */
+function sliceAt(at) { const m = inside(), i = m.filter((x) => x <= at).length; return cutOf().rev ? m.length - i : i; }
+const hearSlice = () => (orig() ? (hear(cur[0], 60 + (inside().length ? sliceAt(cx) : 0)), say(inside().length ? `Slice ${sliceAt(cx) + 1} of ${inside().length + 1}, note ${noteName(60 + sliceAt(cx))}` : orig().name)) : say("There is no sample to hear."));
+function mark() { const s = orig(); if (!s) return say("There is no sample to slice."); const near1 = (vw[1] - vw[0]) / CW, m = cutOf().marks, old = m.find((x) => Math.abs(x - cx) <= near1), [a, b] = reg(); if (old === undefined && (cx <= a || cx >= b)) return say("A slice begins between START and END."); if (old === undefined && m.length >= SLICES - 1) return say(`${SLICES} slices at most.`); setCut(old === undefined ? "slice added" : "slice removed", { marks: old === undefined ? sorted([...m, cx]) : m.filter((x) => x !== old) }); say(`${inside().length + 1} slices.`); }
+function toSteps() {
+  const d = dish(T()), k = cur[0]; if (!d?.marks.length) return say("There are no slices yet. Turn HITS or SLICES first."); const { steps, length } = slicesToSteps(d.marks, d.data.length, d.rate, P.bpm), line = Array(MAX_STEPS).fill(null); for (const [s, i, m] of steps) line[s] = { v: 0.85, n: [60 + i], ...(m ? { m } : {}) };
+  edits(`${T().name} slices to steps`, [...line.map((c, s) => [sp1(k, s), c]), [["pats", pat, "len", k], length]]); say(`${steps.length} slices on ${length} steps of pattern ${pat + 1}.${steps.length <= d.marks.length ? " Slices that share a step were left out." : ""} Now move them around.`);
+}
+function zoom(by, at = cx) { const n = orig()?.data.length; if (!n) return; const w = clamp((vw[1] - vw[0]) * by, Math.min(n, CW), n), r = (at - vw[0]) / (vw[1] - vw[0]), a = clamp(at - r * w, 0, n - w); vw = [a, a + w]; dirty = true; }
+function moveCursor(d) { const n = span(); cx = Math.round(clamp(cx + d, 0, n - 1)); const w = vw[1] - vw[0]; if (cx < vw[0]) vw = [cx, cx + w]; else if (cx >= vw[1]) vw = [cx + 1 - w, cx + 1]; say(`${ss(cx, orig().rate)}${inside().length ? `, slice ${sliceAt(cx) + 1}` : ""}`); dirty = true; }
+const waves = new Map(); function waveOf(data, a, b, cols) { const c = waves.get(cols); if (c && c.data === data && c.a === a && c.b === b) return c.o; const o = outline(data, a, b, cols); waves.set(cols, { data, a, b, o }); return o; }
+/** `h` rows of a wave, half up and half down. look(column) -> [class, character that stands in its place] */
+function waveRows(o, h, cols, look) { let top = 0.05; for (const v of o) top = Math.max(top, v); const L = []; for (let y = h / 2 - 1; y >= -h / 2; y--) { let r = ""; for (let c = 0; c < cols; c++) { const [cl, ch] = look(c); if (ch) { r += sp(cl, ch); continue; } const up = y >= 0, v = (o[c * 2 + (up ? 0 : 1)] / top) * (h / 2) * 8, n = Math.round(v - (up ? y : -y - 1) * 8); r += n > 0 ? fill(cl, n, !up) : up && y === 0 ? sp("q", "▁") : " "; } L.push(r); } return L; }
+function drawCut() {
+  if (listing) return drawFolder(); const t = T(), s = orig(), f = "f" + t.fam, L = [], head = sp("hi", `${two(cur[0] + 1)} ${pad(t.name, 9)}`);
+  if (rec) { const n = rec.n / audio.ctx.sampleRate, m = Math.round(clamp(Math.sqrt(rec.peak)) * 60); rec.peak *= 0.8; L.push(head + sp("f1", ` RECORDING ${n.toFixed(1)} s`), "", sp("f1", "█".repeat(m)) + sp("q", "·".repeat(60 - m)), "", sp("e", "R stops and puts it on this track. 60 seconds at most.")); return rows("l-cut", [...L, ...Array(28).fill("")]); }
+  const buttons = CGO.map(([k, l]) => sp("e", "[ ") + sp("ac", k) + " " + sp("hi", l) + sp("e", " ]")).join("  "), help = ["Up, Down Row   Left, Right Turn or move the cursor   Shift Faster   Delete Default   + - Zoom   [ ] Start, end at the cursor   PgUp PgDn Track", "Click Hear a slice   Drag Move an edge or a mark   Two clicks Mark   Space Play   U Undo   Esc Back"].map((x) => sp("e", pad(x, CW)));
+  if (!s) return rows("l-cut", [head + sp("e", " no sample"), "", sp("e", "Drop a sound here, press W to load one, R to record one, or O to open a folder and sort it by sound."), ...Array(23).fill(""), buttons, "", ...help]);
+  if (seenOf !== s) { seenOf = s; vw = [0, s.data.length]; cx = 0; }
+  const d = dish(t), [a, b] = reg(), per = (vw[1] - vw[0]) / CW, col = (x) => Math.floor((x - vw[0]) / per), m = inside(), mc = new Set(m.map(col)), cc = col(cx), foc = cr === -1;
+  L.push(head + " " + sp("ac", pad(s.name, 40)) + sp("e", pad(`the original, ${ss(s.data.length, s.rate)}${per * CW < s.data.length - 1 ? `, seen from ${ss(vw[0], s.rate)} to ${ss(vw[1], s.rate)}` : ""}`, 80)));
+  L.push(...waveRows(waveOf(s.data, vw[0], vw[1], CW), 10, CW, (c) => (c === cc ? [foc ? "cur" : "hi", foc ? " " : "│"] : mc.has(c) ? ["ac", "│"] : [c < col(a) || c > col(b - 1) ? "q" : f])));
+  const rule = Array(CW).fill(" "), put1 = (x, w) => [...w].forEach((ch, i) => x + i >= 0 && x + i < CW && (rule[x + i] = ch)); m.forEach((x, i) => put1(col(x), String((cutOf().rev ? m.length - i - 1 : i + 1) + 1))); put1(col(a), "├"); put1(Math.min(CW - 1, col(b - 1)), "┤"); if (rule[cc] !== undefined) rule[cc] = "▲"; L.push(sp("ac", rule.join("")), sp("e", "─".repeat(CW)));
+  const left = CROWS.map((F, i) => { const lab = sp(cr === i ? "sel" : "", pad(F.l, CL - 1)) + " "; if (!F.bar) return lab + sp("hi", pad(F.v(), 44)); const n = Math.round(clamp(F.bar()) * CB); return lab + sp(f, "█".repeat(n)) + sp("q", "·".repeat(CB - n)) + pad(F.v().padStart(12), 28); }), right = [];
+  if (!d) right.push(sp("ac", "WHAT PLAYS") + sp("e", "   working...")); else {
+    const all = P.tracks.reduce((n, x) => n + (dish(x)?.data.length ?? 0), 0) / 262144, dm = new Set(d.marks.map((x) => Math.floor((x / d.data.length) * RW))), steps = (d.data.length / d.rate) * (P.bpm / 15), want = cutOf().fit && Math.abs(steps - cutOf().fit) > 0.02;
+    right.push(sp("ac", "WHAT PLAYS") + sp("e", `   ${ss(d.data.length, d.rate)}, ${steps.toFixed(steps % 1 < 0.01 || steps % 1 > 0.99 ? 0 : 1)} steps${d.marks.length ? `, ${d.marks.length + 1} slices on the notes from C4 up` : ""}`), ...waveRows(waveOf(d.data, 0, d.data.length, RW), 8, RW, (c) => (dm.has(c) ? ["ac", "│"] : [f])), "", sp("e", want ? "It cannot be stretched that far: 4 times longer or shorter at most." : t.engine === "grain" ? "The granular engine takes its grains from this." : ""), sp("e", `All samples take ${all.toFixed(all < 10 ? 1 : 0)} of 128 MB`));
+  }
+  left.forEach((l, i) => L.push(l + "  " + (right[i] ?? ""))); rows("l-cut", [...L, "", buttons, "", ...help]);
+}
+/** What is under the pointer on the wave, for dragging: an edge, a mark, or nothing. */
+function grab(x) { const per = (vw[1] - vw[0]) / CW, at = vw[0] + x * per, [a, b] = reg(), m = inside().find((v) => Math.abs(v - at) < per * 1.2); return m !== undefined ? { mark: m } : Math.abs(a - at) < per * 1.5 ? { edge: "start" } : Math.abs(b - at) < per * 1.5 ? { edge: "end" } : null; }
+const newSample = async (s) => { const id = crypto.randomUUID(); samples.set(id, s); if (canSave) await saveSample(id, s).catch((e) => { console.warn(e); say("The sample plays, but this browser has no room to keep it."); }); return id; };
+const wear = (k, id) => [...(usesSample(P.tracks[k]) ? [] : swap(k, engines.find((x) => x.id === "sampler"))), [["tracks", k, "sample"], id], [["tracks", k, "cut"], null]];
+async function record() {
+  if (rec) { const r = rec; rec = null; r.stream.getTracks().forEach((x) => x.stop()); r.src.disconnect(); r.node.port.onmessage = null; dirty = true; let top = 0; const data = new Float32Array(Math.min(r.n, MAX_SECONDS * audio.ctx.sampleRate)); let at = 0; for (const c of r.parts) { data.set(c.subarray(0, data.length - at), at); at += c.length; if (at >= data.length) break; } for (const v of data) top = Math.max(top, Math.abs(v)); if (top < 1e-4) return say("The microphone gave only silence."); const n = [...samples.values()].filter((x) => /^Recording/.test(x.name)).length + 1, k = r.k, id = await newSample({ name: "Recording " + n, rate: audio.ctx.sampleRate, data }); edit(`${P.tracks[k].name} records`, wear(k, id)); return say(`Recording ${n} is on ${P.tracks[k].name}. Cut it with START and END.`); }
+  if (asking) return say("The browser is still asking about the microphone."); asking = true; try {
+    if (!navigator.mediaDevices?.getUserMedia) return say("This browser gives no microphone here."); if (!(await sound())) return; say("Allow the microphone to record. It stays in this browser.");
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }), src = audio.ctx.createMediaStreamSource(stream), node = new AudioWorkletNode(audio.ctx, "recorder", { numberOfOutputs: 0 });
+    if (!cutting) { stream.getTracks().forEach((x) => x.stop()); return; } rec = { stream, src, node, parts: [], n: 0, peak: 0, k: cur[0] }; node.port.onmessage = ({ data }) => { if (!rec) return; rec.parts.push(data); rec.n += data.length; for (const v of data) rec.peak = Math.max(rec.peak, Math.abs(v)); dirty = true; if (rec.n >= MAX_SECONDS * audio.ctx.sampleRate) record(); }; src.connect(node); say("Recording. R stops.");
+  } catch (e) { console.warn(e); say("The microphone was not allowed, or there is none."); } finally { asking = false; }
+}
+// ---------- a folder, sorted by sound ----------
+let files = [], fp = [0, 0], turns = 0, scan = 0, still1 = null; const FC = 19, FR = 25, inKind = (c) => files.filter((x) => x.kind === c);
+async function decode(file) { const b = await audio.ctx.decodeAudioData(await file.arrayBuffer()), n = Math.min(b.length, MAX_SECONDS * b.sampleRate), data = new Float32Array(n); if (n < 2) throw new Error("empty"); for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) data[i] += d[i] / b.numberOfChannels; } return { name: file.name.replace(/\.[^.]+$/, ""), rate: b.sampleRate, data, cut: b.length > n }; }
+async function openFolder(list) {
+  const all = [...list].filter((f) => /\.(wav|aiff?|mp3|ogg|flac|m4a)$/i.test(f.name) && f.size < 60e6).slice(0, 1000), id = ++scan; if (!all.length) return say("There are no sounds in this folder."); if (!(await sound())) return; files = []; fp = [0, 0]; turns = 0; if (!cutting) openCut(true); listing = true; let bad = 0;
+  for (const [i, file] of all.entries()) { if (scan !== id || !listing) return; try { const s = await decode(file); files.push({ file, name: s.name, kind: kindOf(features(s.data, s.rate)), len: s.data.length / s.rate }); } catch { bad++; } if (i % 8 === 7 || i === all.length - 1) { say(`Listening to ${i + 1} of ${all.length}.`); dirty = true; await new Promise((r) => setTimeout(r)); } }
+  if (!inKind(fp[0]).length) fp = [Math.max(0, KINDS.findIndex((_, c) => inKind(c).length)), 0]; say(`${files.length} sounds, sorted by how they sound.${bad ? ` ${bad} could not be read.` : ""} K builds a kit.`); dirty = true;
+}
+function drawFolder() {
+  const L = [sp("hi", pad(`${files.length} sounds`, 14)) + sp("e", pad(`Enter puts one on ${T().name}. K puts a kit on the drum tracks.`, 90)), "", KINDS.map((k, c) => sp("ac", pad(k, 10)) + sp("e", pad(String(inKind(c).length), FC - 10))).join("")], cols = KINDS.map((_, c) => inKind(c)), from = cols.map((l, c) => (c === fp[0] ? clamp(fp[1] - FR + 3, 0, Math.max(0, l.length - FR)) : 0));
+  for (let y = 0; y < FR; y++) L.push(cols.map((l, c) => { const x = l[from[c] + y]; return x ? sp(c === fp[0] && from[c] + y === fp[1] ? "sel" : "", esc(pad(x.name, FC - 2))) + "  " : " ".repeat(FC); }).join(""));
+  L.push("", sp("e", pad("Arrows Move and hear   Enter Use this one   K Build a kit, again for another   PgUp PgDn Track   Space Play   U Undo   Esc Back to the editor", CW))); rows("l-cut", L);
+}
+async function hearFile() { const x = inKind(fp[0])[fp[1]]; dirty = true; if (!x) return; say(`${x.name}: ${KINDS[x.kind].toLowerCase()}, ${x.len.toFixed(2)} s`); try { const s = await decode(x.file); if (inKind(fp[0])[fp[1]] !== x) return; still1?.stop(); const b = audio.ctx.createBuffer(1, s.data.length, s.rate); b.copyToChannel(s.data, 0); still1 = audio.ctx.createBufferSource(); still1.buffer = b; const g = audio.ctx.createGain(); g.gain.value = 0.6; still1.connect(g).connect(audio.ctx.destination); still1.start(); } catch (e) { console.warn(e); } }
+async function useFile() { const x = inKind(fp[0])[fp[1]], k = cur[0]; if (!x) return; listing = false; await wav(x.file, k); }
+async function buildKit() {
+  const ks = P.tracks.map((t, k) => k).filter((k) => P.tracks[k].fam === 0 && !P.tracks[k].keep), picks = pickKit(files.map((f) => f.kind), ks.map((k) => partOf(P.tracks[k], k)), turns++), ch = [], got = []; if (picks.every((i) => i < 0)) return say("No drum sounds here for the drum tracks.");
+  for (const [j, i] of picks.entries()) if (i >= 0) { const s = await decode(files[i].file), id = await newSample({ name: s.name, rate: s.rate, data: s.data }); ch.push(...wear(ks[j], id)); got.push(P.tracks[ks[j]].name); } edit("a kit from the folder", ch); say(`A kit on ${got.join(", ")}. K again for another, U for the old one.`); dirty = true;
+}
+
 // ---------- the sounds ----------
 // Seven columns: the drums take two. Moving tries a sound on the track at once; it is all one undo step.
 const COLS = CATEGORIES.flatMap((c) => { const l = SOUNDS.filter((p) => p.cat === c); return c === "DRUMS" ? [l.slice(0, 20), l.slice(20)] : [l]; }), BW = 22; let browsing = false, pick = [0, 0], tried = null;
@@ -346,7 +452,7 @@ function browse(on, keep = true) {
 }
 function tryOn(x) {
   tried ??= "sound" + ++gesture; const k = cur[0], t = T(), e = engines.find((q) => q.id === x.engine), ch = swap(k, e).filter(([p]) => t.engine !== x.engine || p[0] !== "pats").filter(([p]) => !["p", "m", "trim", "pre"].includes(p[2]) || p[0] === "pats");
-  edit(`${t.name} sounds like ${x.name}`, [[tp("p"), { ...x.p }], ...ch, [tp("m"), structuredClone(x.m)], [tp("trim"), x.trim], [tp("pre"), x.name], ...(x.sample ? [[tp("sample"), x.sample]] : [])], tried);
+  edit(`${t.name} sounds like ${x.name}`, [[tp("p"), { ...x.p }], ...ch, [tp("m"), structuredClone(x.m)], [tp("trim"), x.trim], [tp("pre"), x.name], ...(x.sample ? [[tp("sample"), x.sample], [tp("cut"), null]] : [])], tried);
   if (!audio.playing) hear(k, row(k).some(Boolean) ? noteOf(k) : x.note); say(`${x.name}: ${e.label}`);
 }
 const movePick = (dx, dy) => { const c = (pick[0] + dx + COLS.length) % COLS.length, n = COLS[c].length; pick = [c, dx ? Math.min(pick[1], n - 1) : (pick[1] + dy + n) % n]; tryOn(COLS[pick[0]][pick[1]]); };
@@ -367,11 +473,8 @@ function rollNote(s = cur[1], p = pitch) {                      // -> true when 
 async function wav(file, k) {
   if (!file) return; say(`Reading ${file.name}.`);
   try {
-    if (!(await sound())) return; const b = await audio.ctx.decodeAudioData(await file.arrayBuffer()), n = Math.min(b.length, 480000); if (b.length < 2) throw new Error("empty");
-    const data = new Float32Array(n); for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) data[i] += d[i] / b.numberOfChannels; }
-    const id = crypto.randomUUID(), s = { name: file.name.replace(/\.[^.]+$/, ""), rate: b.sampleRate, data }; samples.set(id, s); if (canSave) await saveSample(id, s).catch((e) => { console.warn(e); say("The sample plays, but this browser has no room to keep it."); });
-    const e = engines.find((x) => x.id === "sampler"), t = P.tracks[k]; go(k); edit(`${t.name} loads ${s.name}`, [...(usesSample(t) ? [] : swap(k, e)), [["tracks", k, "sample"], id]]);
-    say(`${t.name} plays ${s.name}.` + (b.length > n ? ` Only the first ${(n / b.sampleRate).toFixed(1)} s are used.` : "")); if (!audio.playing) hear(k, noteOf(k));
+    if (!(await sound())) return; const { cut, ...s } = await decode(file), id = await newSample(s), t = P.tracks[k]; go(k); edit(`${t.name} loads ${s.name}`, wear(k, id));
+    say(`${t.name} plays ${s.name}.` + (cut ? ` Only the first ${MAX_SECONDS} s are used.` : " C cuts and edits it.")); if (!audio.playing) hear(k, noteOf(k));
   } catch (e) { console.warn(e); say(`${file.name} is not a sound this browser can read.`); }
 }
 function theme(i) { const [id, n] = THEMES[i]; document.body.dataset.cfTheme = id; CF().set($("b-theme"), "Theme: " + n); theme.i = i; try { localStorage.setItem("breaker.theme", id); } catch {} }
@@ -386,7 +489,7 @@ document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && (key === "z" || key === "y")) { e.preventDefault(); return key === "y" || e.shiftKey ? redo() : undo(); }
   const cmd = e.metaKey || e.ctrlKey; if ((!cmd && t.matches("button") && (key === "enter" || key === " "))) return;
   const ar = { arrowup: [0, 1], arrowdown: [0, -1], arrowleft: [-1, 0], arrowright: [1, 0] }[key], [k, s] = cur, end = Math.max(...Q().len);
-  if (cmd && (browsing || mixing || writing)) return;
+  if (cmd && (browsing || mixing || writing || cutting)) return;
   if (cmd) {
     if (key === "c") copy(); else if (key === "x") { copy(); wipe("cut"); } else if (key === "v") paste(); else if (key === "a") { anchor = [k, 0]; cur = [k, Q().len[k] - 1]; say(`${T().name}: all ${Q().len[k]} steps selected.`); dirty = true; } else return; return e.preventDefault();
   }
@@ -409,6 +512,15 @@ document.addEventListener("keydown", (e) => {
     else if (key === "m" || key === "s") flip(cur[0], key === "m" ? "mute" : "solo"); else if (key === " ") toggle(); else if (key === "u") undo(); else if (key === "r") redo(); else if (key === "[" || key === "]") pattern(pat + (key === "]" ? 1 : -1)); else if (key === "h") hear(k, noteOf(k)); else if (key === "f") audio.send(["fill", 1]); else return;
     return e.preventDefault();
   }
+  if (cutting) {
+    const s = orig(), page = key === "pageup" ? 1 : key === "pagedown" ? -1 : 0; if (rec && key !== "r" && key !== "escape" && key !== " ") return e.preventDefault();
+    if (listing) { if (ar) { const n = inKind((fp[0] + ar[0] + 8) % 8).length; fp = ar[0] ? [(fp[0] + ar[0] + 8) % 8, Math.max(0, Math.min(fp[1], n - 1))] : [fp[0], n ? (fp[1] - ar[1] + n) % n : 0]; hearFile(); } else if (e.repeat) return; else if (key === "escape") { listing = false; dirty = true; } else if (key === "enter") useFile(); else if (key === "h") hearFile(); else if (key === "k") buildKit(); else if (key === " ") toggle(); else if (key === "u") undo(); else if (page) { go((k + page + TRACKS) % TRACKS); say(T().name); } else return; return e.preventDefault(); }
+    if (ar && !e.altKey) { if (!s) return e.preventDefault(); if (ar[1]) { cr = ((cr + 1 - ar[1] + CROWS.length + 1) % (CROWS.length + 1)) - 1; cr < 0 ? moveCursor(0) : sayCut(); } else if (cr < 0) moveCursor(ar[0] * Math.max(1, ((vw[1] - vw[0]) / CW) * (e.shiftKey ? 10 : 1))); else { CROWS[cr].go(ar[0], e.shiftKey, `cut${k}.${cr}`); sayCut(); } }
+    else if (page) { go((k + page + TRACKS) % TRACKS); say(`${T().name}: ${orig()?.name ?? "no sample"}`); } else if (key === "+" || key === "=") zoom(0.5); else if (key === "-") zoom(2); else if (e.repeat) return;
+    else if (key === "escape" || key === "c") openCut(false); else if (key === "r") record(); else if (key === "w") $("file").click(); else if (key === "o") $("folder").click(); else if (key === " ") toggle(); else if (key === "u") undo(); else if (key === "m" || key === "s") flip(k, key === "m" ? "mute" : "solo");
+    else if (!s) return; else if (key === "enter" || key === "h") { if (CROWS[cr]?.flip) { CROWS[cr].flip(); sayCut(); } else hearSlice(); } else if (key === "i") mark(); else if (key === "n") toSteps(); else if (key === "[" || key === "]") place(key === "[" ? "start" : "end", cx); else if (key === "delete" || key === "backspace") { if (cr >= 0) { (CROWS[cr].def ?? (() => CROWS[cr].go(-1)))(); sayCut(); } } else return;
+    return e.preventDefault();
+  }
   if (rolling && key === "escape") roll(false);
   else if (rolling && ar && !e.altKey) { if (ar[1]) { pitch = clamp(pitch + ar[1] * (e.shiftKey ? 12 : 1), 0, 127); if (pitch < low) low = pitch; if (pitch >= low + RP) low = pitch - RP + 1; } else cur = [k, (s + ar[0] + Q().len[k]) % Q().len[k]]; tellStep(); say(`${noteName(pitch)}, step ${cur[1] + 1}${at()?.n.includes(pitch) ? ": note" : ""}`); }
   else if (rolling && key === "enter" && !e.repeat) { gesture++; rollNote(); }
@@ -427,7 +539,7 @@ document.addEventListener("keydown", (e) => {
   else if (key === "delete" || key === "backspace") wipe();
   else if (key === " ") toggle(); else if (key === "enter") { gesture++; setStep(!at()); }
   else if (key === "f") { audio.send(["fill", 1]); say("Fill: steps marked fill play while F is held."); }
-  else if (key === "t") tie(); else if (key === "l") setLock(!lock); else if (key === "p") roll(!rolling); else if (key === "b") browse(true); else if (key === "x") openDesk(); else if (key === "g") openGen(true); else if (key === "v") turnView(); else if (key === "d") duplicate();
+  else if (key === "t") tie(); else if (key === "l") setLock(!lock); else if (key === "p") roll(!rolling); else if (key === "b") browse(true); else if (key === "x") openDesk(); else if (key === "g") openGen(true); else if (key === "c") openCut(true); else if (key === "v") turnView(); else if (key === "d") duplicate();
   else if (key === "m") flip(k, "mute"); else if (key === "s") flip(k, "solo"); else if (key === "e") nextEngine(e.shiftKey ? -1 : 1);
   else if (key === "h") hear(k, at()?.n[0] ?? noteOf(k)); else if (key === "u") undo(); else if (key === "r") redo(); else if (key === "w") $("file").click(); else return;
   e.preventDefault();
@@ -469,6 +581,17 @@ drag("l-gen", (x, y) => {
   y = Math.floor(y); if (y >= 1 && y <= 10 && x < GS) { gat = [0, y - 1]; compose(); } else if (y >= 1 && y <= 16 && x >= GS) { gat = [1, y - 1]; cur = [TRACKS - y, cur[1]]; if (x - GS >= 13 && x - GS < 19) keep(cur[0]); else say(T().name); } else if (y === 14) setAmount(1); else if (y === 15) { if (x >= 12 && x < 19 && (x < 15 ? "A" : "B") !== P.gen.slot) other(); }
   else if (y === 18) { const i = goAt.findIndex(([a, b]) => x >= a && x < b); if (i >= 0) GO[i][2](); } else if (y >= 22 && y <= 28 && P.song.length) { const i = songCols().findIndex(([a, b]) => x >= a && x < b); if (i >= 0) { gat = [2, i]; playSong(i); } } dirty = true; return false;
 });
+drag("l-cut", (x, y) => {
+  y = Math.floor(y); if (rec) { record(); return false; } if (listing) { const c = Math.floor(x / FC), l = inKind(c), from = c === fp[0] ? clamp(fp[1] - FR + 3, 0, Math.max(0, l.length - FR)) : 0; if (y >= 3 && y < 3 + FR && l[from + y - 3]) { fp = [c, from + y - 3]; hearFile(); } return false; }
+  if (y === 26) { const i = cgoAt.findIndex(([a, b]) => x >= a && x < b); if (i >= 0) CGO[i][2](); return false; } if (!orig()) return false; edge = null; dirty = true;
+  if (y >= 1 && y <= 11) { cr = -1; edge = grab(x) ?? {}; cx = Math.round(clamp(vw[0] + (x * (vw[1] - vw[0])) / CW, 0, span() - 1)); if (!edge.edge && !edge.mark) { if (inside().length) hearSlice(); else moveCursor(0); return false; } return true; }
+  const F = CROWS[y - 13]; if (!F || x > RX) return false; cr = y - 13; if (x < CL) { sayCut(); return false; } if (F.set) F.set((x - CL) / CB, "drag" + gesture); else if (F.flip) F.flip(); else F.go(x < CL + 10 ? 1 : -1); sayCut(); return !!F.set;
+}, (x) => {
+  if (!edge) { CROWS[cr].set((x - CL) / CB, "drag" + gesture); return sayCut(); } const at = Math.round(clamp(vw[0] + (x * (vw[1] - vw[0])) / CW, 0, span())); if (edge.edge) { place(edge.edge, at, "drag" + gesture); return say(`${edge.edge}: ${ss(at, orig().rate)}`); }
+  const [a, b] = reg(), to = clamp(at, a + 1, b - 1); if (cutOf().marks.includes(to)) return; setCut("slice moved", { marks: sorted([...cutOf().marks.filter((m) => m !== edge.mark), to]) }, "drag" + gesture); edge.mark = to; cx = to; say(`Slice at ${ss(to, orig().rate)}`);
+});
+$("l-cut").addEventListener("dblclick", (e) => { if (!orig() || listing) return; const [x, y] = pt("l-cut", e); if (y >= 1 && y < 12) return mark(); const F = CROWS[Math.floor(y) - 13]; if (F && x < RX && (F.bar || x < CL)) { F.def?.(); sayCut(); } });
+$("l-cut").addEventListener("wheel", (e) => { if (!orig() || listing) return; e.preventDefault(); const w = vw[1] - vw[0]; if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { const a = clamp(vw[0] + (e.deltaX / 400) * w, 0, span() - w); vw = [a, a + w]; dirty = true; } else zoom(2 ** (e.deltaY / 200), vw[0] + (pt("l-cut", e)[0] / CW) * w); }, { passive: false });
 let md = null; const setLevel = (y) => { edit(`${P.tracks[md[0]].name} level`, [[["tracks", md[0], "level"], clamp(1 - (y - 0.5) / (MH - 1))]], "drag" + gesture); say(`${P.tracks[md[0]].name} level: ${db(P.tracks[md[0]].level).toFixed(1)} dB`); };
 drag("l-mix", (x, y) => { const k = Math.floor(x / 4), r = Math.floor(y); if (r === MH + 5) { openDesk(true); return false; } if (k < 0 || k >= TRACKS) return false; go(k); md = [k, r, x, P.tracks[k].pan]; if (r < MH) return setLevel(y); if (r === MH + 3) return flip(k, "mute"), false; if (r === MH + 4) return flip(k, "solo"), false; if (r !== MH + 2) return false; },
   (x, y) => { if (md[1] < MH) return setLevel(y); const v = clamp(md[3] + (x - md[2]) / 12); edit(`${P.tracks[md[0]].name} pan`, [[["tracks", md[0], "pan"], Math.abs(v - 0.5) < 0.02 ? 0.5 : v]], "drag" + gesture); say(`${P.tracks[md[0]].name} pan: ${Math.round((P.tracks[md[0]].pan - 0.5) * 100)}`); });
@@ -481,24 +604,24 @@ for (const id of ["l-par", "l-mix", "l-step"]) for (const n of ["focus", "blur"]
 const click = (id, f) => $(id).addEventListener("click", f);
 click("b-play", toggle); click("b-undo", undo); click("b-redo", redo); click("b-wav", () => $("file").click()); click("b-theme", () => theme((theme.i + 1) % THEMES.length));
 click("b-clear", () => { edits(`clear pattern ${pat + 1}`, Q().steps.flatMap((r, k) => r.flatMap((c, s) => (c ? [[sp1(k, s), null]] : [])))); say(`Pattern ${pat + 1} is empty. U brings its steps back.`); });
-click("b-dup", duplicate); click("b-gen", () => openGen(true)); click("b-roll", () => roll(!rolling)); click("b-brow", () => browse(true)); click("b-lock", () => setLock(!lock));
+click("b-dup", duplicate); click("b-gen", () => openGen(true)); click("b-cut", () => openCut(true)); $("folder").addEventListener("change", () => { openFolder([...$("folder").files]); $("folder").value = ""; }); click("b-roll", () => roll(!rolling)); click("b-brow", () => browse(true)); click("b-lock", () => setLock(!lock));
 click("b-demo", () => { whole("load the demo", demo(engines, mod, fx)); say("The demo is back. U returns to your work."); });
 $("file").addEventListener("change", () => { wav($("file").files[0], cur[0]); $("file").value = ""; });
 $("bpm").addEventListener("change", () => { const v = parseFloat($("bpm").value.replace(",", ".")); if (v >= 40 && v <= 240) edit(`tempo ${v}`, [[["bpm"], v]]); else say("Tempo goes from 40 to 240."); $("bpm").value = P.bpm; });
 addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("drop"); }); addEventListener("dragleave", (e) => e.relatedTarget || document.body.classList.remove("drop"));
-addEventListener("drop", (e) => { e.preventDefault(); document.body.classList.remove("drop"); const p = seqAt(...pt("l-seq", e)); wav(e.dataTransfer.files[0], p && pt("l-seq", e)[0] < 116 ? p[0] : cur[0]); });
+addEventListener("drop", (e) => { e.preventDefault(); document.body.classList.remove("drop"); const p = seqAt(...pt("l-seq", e)); wav(e.dataTransfer.files[0], !cutting && p && pt("l-seq", e)[0] < 116 ? p[0] : cur[0]); });
 
 function frame() {
+  requestAnimationFrame(frame);                                            // first, so an error in a drawing never freezes the screen
   if (audio.ctx) {
     if (audio.playing) { for (const [step, , p, row] of audio.due()) if (step >= 0) { now = { step, pat: p, row }; dirty = true; } if (audio.tele?.row === -2 && !audio.queue.length) { audio.stop(); now = null; CF().set($("b-play"), "Play"); say("The song has ended."); dirty = true; } }
     let mv = false; for (let k = 0; k < TRACKS; k++) { const p = Math.min(1, Math.sqrt(audio.peaks[k])); audio.peaks[k] = 0; let v = p > level[k] ? p : level[k] * 0.92; if (v < 0.01) v = 0; if (v !== level[k]) { level[k] = v; mv = true; } }
-    let m = 0; if (audio.tele) for (const v of audio.tele.scope) m = Math.max(m, Math.abs(v)); const old = peak; peak = Math.max(m, peak * 0.92); if (peak < 0.01) peak = 0; if (audio.playing || mv || peak !== old) { drawTop(); if (!dirty && !rolling && !browsing && !mixing && !writing) drawMix(); }
+    let m = 0; if (audio.tele) for (const v of audio.tele.scope) m = Math.max(m, Math.abs(v)); const old = peak; peak = Math.max(m, peak * 0.92); if (peak < 0.01) peak = 0; if (audio.playing || mv || peak !== old) { drawTop(); if (!dirty && !rolling && !browsing && !mixing && !writing && !cutting) drawMix(); }
     if (mixing) { let b = mv; for (const i of [0, 1, 2]) { const g = audio.down[i]; audio.down[i] = 1; let v = g < down[i] ? g : 1 - (1 - down[i]) * 0.94; if (v > 0.997) v = 1; if (v !== down[i]) { down[i] = v; b = true; } } for (const i of [0, 1]) { let v = Math.max(audio.out[i], outs[i] * 0.95); audio.out[i] = 0; if (v < 0.001) v = 0; if (v !== outs[i]) { outs[i] = v; b = true; } } if (b && !dirty) drawDesk(); }
   }
-  if (dirty) { dirty = false; if (rolling) drawRoll(); else if (browsing) drawBrowse(); else if (mixing) drawDesk(); else if (writing) drawGen(); else { drawSeq(); drawTrack(); drawMix(); drawStep(); drawProject(); } drawTop(); }
-  requestAnimationFrame(frame);
+  if (dirty) { dirty = false; if (rolling) drawRoll(); else if (browsing) drawBrowse(); else if (mixing) drawDesk(); else if (writing) drawGen(); else if (cutting) drawCut(); else { drawSeq(); drawTrack(); drawMix(); drawStep(); drawProject(); } drawTop(); }
 }
-$("keys").textContent = pad(" F1 Help  Space Play  Enter Step  T Tie  Shift+Arrows Select  Alt+Arrows Note  L Lock  P Roll  B Sounds  V LFO, Env  X Mixer  G Generate  [ ] Pattern", 160);
+$("keys").textContent = pad(" F1 Help  Space Play  Enter Step  T Tie  Shift+Arrows Select  Alt+Arrows Note  L Lock  P Roll  B Sounds  V LFO, Env  X Mixer  G Generate  C Sample  [ ] Pattern", 160);
 buildSeq(); buildRoll(); fit(); addEventListener("resize", fit); $("bpm").value = P.bpm;
 let look = 0; try { look = Math.max(0, THEMES.findIndex((t) => t[0] === localStorage.getItem("breaker.theme"))); } catch {}
 theme(look); say(greeting); frame(); window.breaker = { audio, H, samples };

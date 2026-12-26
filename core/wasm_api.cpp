@@ -35,7 +35,9 @@ API void sb_song_play(int from) { g.playSong(from); }
 API int sb_row() { return g.songRow(); }
 API void sb_stop() { g.stop(); }
 API void sb_trigger(int k, float vel, float note) { g.trigger(k, vel, note); }
-API float* sb_sample_begin(int k) { return g.sampleBegin(k); }
+API float* sb_sample_begin(int k, int len) { return g.sampleBegin(k, len > 0 ? len : 480000); }
+API void sb_slice(int k, int i, int at) { g.setSlice(k, i, at); }
+API void sb_slices(int k, int n) { g.setSlices(k, n); }
 API void sb_sample_end(int k, int len, float rate) { g.sampleEnd(k, len, rate); }
 API int sb_sample_max() { return sb::kSampleMax; }
 API void sb_process(int n) { g.process(gL, gR, n > sb::kBlock ? sb::kBlock : n); }

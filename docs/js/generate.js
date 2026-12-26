@@ -136,7 +136,7 @@ export function mutate({ engines }, project, i, seed, amount = 1, may = () => tr
 // ---------- into the project ----------
 // These return lists of changes for History.edit, so one Undo takes back all of it.
 const LEAVE = new Set(["mute", "solo", "keep"]);
-const lay = (P, i, s) => [["bpm", "root", "scale", "master"].map((x) => [[x], s[x]]), s.tracks.flatMap((t, k) => Object.entries(t).filter(([w]) => !LEAVE.has(w)).map(([w, v]) => [["tracks", k, w], v])), [[["pats", i], s.pat]]].flat();
+const lay = (P, i, s) => [["bpm", "root", "scale", "master"].map((x) => [[x], s[x]]), s.tracks.flatMap((t, k) => Object.entries(t.engine ? { cut: null, ...t } : t).filter(([w]) => !LEAVE.has(w)).map(([w, v]) => [["tracks", k, w], v])), [[["pats", i], s.pat]]].flat();
 export const kept = (P) => P.tracks.some((t) => t.keep), about = (g) => ({ style: g.style, seed: g.seed, prog: g.prog, moved: g.moved });
 /** New music in pattern i. Kept tracks stay, and then so do the key, the tempo and the master. */
 export function generateInto(lib, P, i, style, seed) {

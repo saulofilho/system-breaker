@@ -38,6 +38,8 @@ int main(int argc, char** argv) {
         else if (op[0] == 't' && get(1)) g.setTempo(float(a[0]));
         else if (op[0] == 'g' && get(3)) g.trigger(int(a[0]), float(a[1]), float(a[2]));
         else if (op[0] == 'a' && get(3)) { float* d = g.sampleBegin(int(a[0])); for (int i = 0; i < int(a[1]); ++i) d[i] = float(double((i * 7919) % 2000) / 1000.0 - 1.0); g.sampleEnd(int(a[0]), int(a[1]), float(a[2])); }
+        else if (op[0] == 'h' && get(3)) g.setSlice(int(a[0]), int(a[1]), int(a[2]));
+        else if (op[0] == 'd' && get(2)) g.setSlices(int(a[0]), int(a[1]));
         else if (op[0] == 'b' && get(1)) for (int b = 0; b < int(a[0]); ++b) { g.process(l, r, sb::kBlock); std::fwrite(l, 4, sb::kBlock, out); std::fwrite(r, 4, sb::kBlock, out); }
         else return 3;
     }

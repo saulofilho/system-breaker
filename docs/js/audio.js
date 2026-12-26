@@ -14,9 +14,15 @@ export class Audio {
     })().catch((e) => { this.starting = null; throw e; });
     await this.starting; if (this.ctx.state !== "running") await this.ctx.resume();
   }
-  receive(m) { this.tele = m; m.out.forEach((p, i) => (this.out[i] = Math.max(this.out[i], p))); m.down.forEach((d, i) => (this.down[i] = Math.min(this.down[i], d))); this.queue.push(...m.steps); m.peaks.forEach((p, k) => (this.peaks[k] = Math.max(this.peaks[k], p))); this.load += (m.load - this.load) * 0.1; }
+  receive(m) { if (m.full !== undefined) return this.onfull?.(m.full); this.tele = m; m.out.forEach((p, i) => (this.out[i] = Math.max(this.out[i], p))); m.down.forEach((d, i) => (this.down[i] = Math.min(this.down[i], d))); this.queue.push(...m.steps); m.peaks.forEach((p, k) => (this.peaks[k] = Math.max(this.peaks[k], p))); this.load += (m.load - this.load) * 0.1; }
   send(...cmds) { this.node?.port.postMessage(cmds); }
-  sample(k, s) { this.node?.port.postMessage({ sample: s ? { k, data: s.data, rate: s.rate } : { k, data: new Float32Array(0), rate: 48000 } }); }
+  /** A sample travels in pieces, so a long one never holds up the sound. s: { data, rate, marks } or null. */
+  sample(k, s) {
+    const p = this.node?.port, n = s?.data.length ?? 0; if (!p) return; p.postMessage({ begin: { k, n } });
+    for (let at = 0; at < n; at += 65536) { const data = s.data.slice(at, at + 65536); p.postMessage({ chunk: { k, at, data } }, [data.buffer]); }
+    p.postMessage({ end: { k, n, rate: s?.rate ?? 48000 } }); this.send(...this.sliceCmds(k, s?.marks));
+  }
+  sliceCmds(k, marks) { return marks?.length ? [...[0, ...marks].map((m, i) => ["slice", k, i, m]), ["slices", k, marks.length + 1]] : [["slices", k, 0]]; }
   play() { this.queue = []; this.playing = true; this.send(["seed", (Math.random() * 2 ** 32) >>> 0], ["play"]); }
   /** Plays the song from one of its rows to the end, once. */
   playSong(from = 0) { this.queue = []; this.playing = true; if (this.tele) this.tele.row = from; this.send(["seed", (Math.random() * 2 ** 32) >>> 0], ["song_play", from]); }
@@ -45,7 +51,8 @@ export class Audio {
   hit(t, k, note, sample, cols, ms) {
     if (!this.pv) { this.pv = new WebAssembly.Instance(new WebAssembly.Module(this.bytes), {}).exports; this.pv._initialize?.(); this.pv.sb_init(48000); }
     const x = this.pv, key = sample?.data ?? null; x.sb_stop(); for (let i = 0; i < 2; i++) x.sb_process(128);
-    if ((t.engine === "sampler" || t.engine === "grain") && this.pvSample !== key) { const n = Math.min(sample?.data.length ?? 0, x.sb_sample_max()), at = x.sb_sample_begin(0); if (n) new Float32Array(x.memory.buffer, at, n).set(sample.data.subarray(0, n)); x.sb_sample_end(0, n, sample?.rate ?? 48000); this.pvSample = key; }
+    if ((t.engine === "sampler" || t.engine === "grain") && this.pvSample !== key) { const n = Math.min(sample?.data.length ?? 0, x.sb_sample_max()), at = x.sb_sample_begin(0, Math.max(1, n)); if (n) new Float32Array(x.memory.buffer, at, n).set(sample.data.subarray(0, n)); x.sb_sample_end(0, n, sample?.rate ?? 48000); this.pvSample = key; }
+    for (const [f, , ...a] of this.sliceCmds(0, sample?.marks)) x["sb_" + f](0, ...a);
     for (const [f, , ...a] of this.trackCmds(t, 0)) x["sb_" + f](0, ...a);
     x.sb_mix(0, 0.84, 0.5, 0, 0); x.sb_trigger(0, 0.85, note);
     const out = new Float32Array(cols), blocks = Math.ceil((ms * 48) / 128);

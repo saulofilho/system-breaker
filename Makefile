@@ -21,7 +21,7 @@ wasm: $(WASM)
 $(WASM): core/studio.cpp core/synths.cpp core/effects.cpp core/wasm_api.cpp $(HDRS)
 	@mkdir -p docs/wasm
 	$(EMCC) -std=c++17 -O3 -ffp-contract=off -Icore -fno-exceptions -fno-rtti -sSTANDALONE_WASM --no-entry \
-	  -sINITIAL_MEMORY=50331648 -sSTACK_SIZE=131072 -o $@ core/studio.cpp core/synths.cpp core/effects.cpp core/wasm_api.cpp
+	  -sINITIAL_MEMORY=150994944 -sSTACK_SIZE=131072 -o $@ core/studio.cpp core/synths.cpp core/effects.cpp core/wasm_api.cpp
 test: build/render $(WASM)
 	node tests/script.mjs build/script.txt
 	./build/render build/script.txt build/native.f32

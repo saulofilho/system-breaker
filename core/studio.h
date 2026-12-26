@@ -8,7 +8,9 @@
 namespace sb {
 constexpr int kTracks = 16, kMaxSteps = 128, kBlock = 128, kPatterns = 64, kNotes = 4, kLocks = 4, kBar = 16, kRows = 128;
 constexpr int kVoices = 32, kSlots = 40;  // 8 spare slots let a stolen voice fade out
-constexpr int kSampleMax = 480000;        // per track: 10 s at 48 kHz, mono
+constexpr int kSampleMax = 5760000;       // one sample: 60 s at 96 kHz, mono
+constexpr int kPool = 32 * 1024 * 1024;   // all samples together: 128 MB
+constexpr int kSlices = 64;
 
 struct Locks { uint8_t n = 0, index[kLocks] = {}; float value[kLocks] = {}; };  // parameters this step holds for itself
 struct Step {
@@ -44,19 +46,20 @@ struct Track {
     uint32_t hit = 0;                // voices of the last hit carry this number
     int arp = 0, octaves = 1; float arpEvery = 1.f;
     int heldCount = 0; uint8_t held[kNotes] = {}; int64_t heldAt = 0;  // the chord the arpeggiator is on
-    float* sample = nullptr; int sampleLen = 0; float sampleRate = 48000.f;
+    float* sample = nullptr; int sampleLen = 0, sampleAt = 0, sampleCap = 0; float sampleRate = 48000.f;  // its place in the pool
+    int slices = 0, slice[kSlices] = {};  // where each slice starts; with slices, notes from 60 up choose one
 };
 
 struct Voice {
     bool on = false;
     int track = 0, engine = 0, index = 0, hold = 0;  // index: place in the chord; hold: samples left to sustain
     uint32_t age = 0, hit = 0;
-    float vel = 0, hz = 0, note = 60, fade = 1, fadeStep = 0, target = 60, glide = 0;
+    float vel = 0, hz = 0, note = 60, fade = 1, fadeStep = 0, target = 60, glide = 0, note0 = 60;  // note0: as struck
     Locks locks;
     float amp = 0, env = 0, env2 = 0, cut = 0;
     bool rising = false;
     float ph[6] = {};
-    double pos = 0, grain[8] = {};
+    double pos = 0, grain[8] = {}; int slice = -1;
     float z[80] = {};                // partials, modes, extra oscillators, grains
     float loud = 1;                  // volume modulation, smoothed
     int64_t life = 0;                // samples since the attack
@@ -93,8 +96,10 @@ public:
     int songRow() const { return shownRow_; }         // -1: no song, -2: it has ended
     void stop();
     void trigger(int track, float vel, float note);   // audition
-    float* sampleBegin(int track);                    // silences the track, returns its buffer
+    float* sampleBegin(int track, int len = 480000);  // silences the track, returns room for len samples, or null when the pool is full
     void sampleEnd(int track, int len, float rate);
+    void setSlice(int track, int i, int at);
+    void setSlices(int track, int n);                 // 0: the sample is one piece
     void process(float* l, float* r, int n);          // n <= kBlock
 
     int step() const { return lastStep_; }            // steps since the pattern began
