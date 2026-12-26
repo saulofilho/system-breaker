@@ -30,7 +30,21 @@ API int sb_pattern_now() { return g.pattern(); }
 API void sb_tempo(float bpm) { g.setTempo(bpm); }
 API void sb_play() { g.play(); }
 API void sb_song(int rows) { g.setSong(rows); }
-API void sb_song_row(int i, int p, int bars) { g.setSongRow(i, p, bars); }
+API void sb_song_row(int i, int p, int bars, unsigned mute, int plain) { g.setSongRow(i, p, bars, mute, !plain); }
+API void sb_auto(int i, int kind, int k, int index) { g.setAuto(i, kind, k, index); }
+API void sb_point(int i, float pos, float v) { g.addPoint(i, pos, v); }
+API void sb_autos(int n) { g.setAutos(n); }
+API void sb_clip(int i, int lane, int source, double pos, int from, int len, float gain, float fin, float fout) { g.setClip(i, lane, source, pos, from, len, gain, fin, fout); }
+API void sb_clips(int n) { g.setClips(n); }
+API void sb_lane(int i, float level, float pan, int mute, int solo, float echo, float room) { g.setLane(i, level, pan, mute != 0, solo != 0, echo, room); }
+API float* sb_source_begin(int i, int len, int stereo) { return g.sourceBegin(i, len, stereo != 0); }
+API void sb_source_end(int i, int len, float rate) { g.sourceEnd(i, len, rate); }
+API float sb_lane_peak(int i) { return i < 0 || i >= sb::kLanes ? 0.f : g.takeLanePeak(i); }
+API void sb_taps(int on) { g.setTaps(on != 0); }
+API const float* sb_tap(int i, int side) { return g.tap(i, side); }
+API void sb_log(int on) { g.setLog(on != 0); }
+API int sb_log_take() { return g.takeLog(); }
+API const float* sb_log_at() { return g.log(); }
 API void sb_song_play(int from) { g.playSong(from); }
 API int sb_row() { return g.songRow(); }
 API void sb_stop() { g.stop(); }

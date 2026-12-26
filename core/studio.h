@@ -11,6 +11,9 @@ constexpr int kVoices = 32, kSlots = 40;  // 8 spare slots let a stolen voice fa
 constexpr int kSampleMax = 5760000;       // one sample: 60 s at 96 kHz, mono
 constexpr int kPool = 32 * 1024 * 1024;   // all samples together: 128 MB
 constexpr int kSlices = 64;
+constexpr int kLanes = 4, kClips = 256, kSources = 32, kSourceMax = 14400000;  // audio lanes; a source: 5 min at 48 kHz, one side
+constexpr int kAutos = 32, kPoints = 512, kTaps = kTracks + kLanes + 2;        // taps: every track, every lane, the delay, the reverb
+constexpr int kLog = 1024;
 
 struct Locks { uint8_t n = 0, index[kLocks] = {}; float value[kLocks] = {}; };  // parameters this step holds for itself
 struct Step {
@@ -69,6 +72,19 @@ struct Voice {
     Ladder lad;
 };
 
+enum AutoKind : int { kAutoParam, kAutoStrip, kAutoLevel, kAutoPan, kAutoMaster };
+struct Auto {                        // a knob drawn along the song. Values go from 0 to 1, as on the screen.
+    int kind = 0, track = 0, index = 0, n = 0, at = 0;
+    float pos[kPoints] = {}, val[kPoints] = {}, base = 0;
+    bool held = false;               // it is driving its knob now; base is what the knob goes back to
+};
+struct Source { float* data = nullptr; int at = 0, cap = 0, len = 0; bool stereo = false; float rate = 48000.f; };  // the right side follows the left
+struct Clip {                        // a piece of a source at a place in the song
+    int lane = 0, source = 0, from = 0, len = 0; double pos = 0; float gain = 1, fin = 0, fout = 0;
+    bool on = false, done = false; int64_t at = 0; int ran = 0;
+};
+struct Lane { float level = .8f, pan = .5f, echo = 0, room = 0, gl = 0, gr = 0, peak = 0; bool mute = false, solo = false, live = false; };
+
 class Studio {
 public:
     void init(float sampleRate);
@@ -91,7 +107,21 @@ public:
     void setTempo(float bpm);
     void play();                                      // the pattern, round and round
     void setSong(int rows);
-    void setSongRow(int i, int pattern, int bars);
+    void setSongRow(int i, int pattern, int bars, uint32_t mute = 0, bool fill = true);  // mute: a bit for each track that rests
+    void setAuto(int i, int kind, int track, int index);        // empties it
+    void addPoint(int i, float pos, float value);               // pos: steps from the start of the song, in order
+    void setAutos(int n);
+    void setClip(int i, int lane, int source, double pos, int from, int len, float gain, float fin, float fout);
+    void setClips(int n);
+    void setLane(int i, float level, float pan, bool mute, bool solo, float echo, float room);
+    float* sourceBegin(int i, int len, bool stereo);            // room for one or two sides, or null when the pool is full
+    void sourceEnd(int i, int len, float rate);
+    float takeLanePeak(int i) { const float p = lanes_[i].peak; lanes_[i].peak = 0; return p; }
+    void setTaps(bool on) { taps_ = on; }                       // also keep every part of the mix apart, for stems
+    const float* tap(int i, int side) const { return i < 0 || i >= kTaps ? dry_[side & 1] : tap_[i][side & 1]; }  // -1: the mix before the master
+    void setLog(bool on) { logs_ = on; logged_ = 0; }
+    int takeLog() { const int n = logged_; logged_ = 0; return n; }
+    const float* log() const { return log_[0]; }                // place, track, note, velocity, steps held (0: not), tied
     void playSong(int from);                          // the rows from here to the end, once; the last bar of each is a fill
     int songRow() const { return shownRow_; }         // -1: no song, -2: it has ended
     void stop();
@@ -112,6 +142,12 @@ public:
     int stepOffset() const { return stepOffset_; }    // sample in the last block where a step began, or -1
 
 private:
+    float* room(int len, int& at) const;
+    void rawParam(int k, int i, float v); void rawStrip(int k, int i, float v); void rawMaster(int i, float v);
+    Auto* driver(int kind, int k, int i);
+    void applyAutos(); void releaseAutos();
+    float knobNow(const Auto& a) const; void knobTo(const Auto& a, float v);
+    void lanes(float* l, float* r, int n, bool solo, bool& echo, bool& room);
     float takeDuck() { const float d = 1.f - duckPeak_; duckPeak_ = 0; return d; }
     void setEcho();
     float duckDown() const;
@@ -121,7 +157,7 @@ private:
     void hit(int track, float vel, const uint8_t* note, int count, int hold, const Locks* locks);
     void spawn(int track, float vel, int note, int index, int hold, const Locks* locks);
     float luck(uint32_t a, uint32_t b) const;         // 0 to 1, from the seed
-    int64_t sampleOf(double pos) const { return int64_t(clock0_ + (pos - pos0_) * stepLen_ + .5); }
+    int64_t sampleOf(double pos) const { const double x = clock0_ + (pos - pos0_) * stepLen_; return x < 0 ? -int64_t(.5 - x) : int64_t(x + .5); }
     void render(Voice& v, float* out, int n);
     void voice(Voice& v, float* out, int n, int at);
     bool synth(Voice& v, const float* p, float hz, float* buf, int n);  // synths.cpp; true when it has ended
@@ -141,9 +177,13 @@ private:
     Event queue_[512]; int queued_ = 0;               // sorted by place
     int pattern_ = 0, nextPattern_ = -1, shown_ = 0, lastStep_ = -1, stepOffset_ = -1;
     bool playing_ = false, fill_ = false, song_ = false;
-    struct Row { uint8_t pattern = 0, bars = 4; } rows_[kRows]; int rowCount_ = 0, row_ = 0, shownRow_ = -1; int64_t rowStart_ = 0;
+    struct Row { uint8_t pattern = 0, bars = 4; bool fill = true; uint32_t mute = 0; } rows_[kRows]; int rowCount_ = 0, row_ = 0, shownRow_ = -1; int64_t rowStart_ = 0;
     int64_t clock_ = 0, next_ = 0, start_ = 0;        // samples since play; the next step to plan; where the pattern began
     double clock0_ = 0, pos0_ = 0, stepLen_ = 0;      // sample clock0_ is at place pos0_ (a tempo change moves both)
+    Auto autos_[kAutos]; int autoCount_ = 0; int64_t autoAt_ = -1; double songAt_ = 0;  // songAt_: the step of the song where play began
+    Source sources_[kSources]; Clip clips_[kClips]; int clipCount_ = 0; Lane lanes_[kLanes]; float laneFade_ = 0;
+    bool taps_ = false, logs_ = false; int off_ = 0, logged_ = 0;
+    float tap_[kTaps][2][kBlock] = {}, dry_[2][kBlock] = {}, wet_[2][kBlock] = {}, laneBus_[2][kBlock] = {}, log_[kLog][6] = {};
     uint32_t fired_ = 0, age_ = 0, seed_ = 1;
 };
 }  // namespace sb

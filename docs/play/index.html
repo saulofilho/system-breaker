@@ -15,7 +15,7 @@
 <h1 class="cf-sr">System Breaker, a music studio in text mode</h1>
 <div id="app">
   <div class="at bar" style="--x:0;--y:0;--w:160"> SYSTEM BREAKER</div>
-  <div class="at" style="--x:20;--y:0;--w:26"><button data-tui="button" id="b-gen">Generate</button> <button data-tui="button" id="b-cut">Sample</button></div>
+  <div class="at" style="--x:20;--y:0;--w:48"><button data-tui="button" id="b-gen">Generate</button> <button data-tui="button" id="b-cut">Sample</button> <button data-tui="button" id="b-song">Song</button> <button data-tui="button" id="b-out">Export</button></div>
   <div class="at" style="--x:113;--y:0;--w:47;text-align:right"><button data-tui="button" id="b-theme">Theme</button> <button data-tui="button" id="b-help" data-tui-open="help">Help</button> </div>
   <pre class="tui at" id="transport" data-tui="box" data-weight="double" data-cols="160" style="--x:0;--y:1">
 <button data-tui="button" id="b-play" data-default>Play</button>  TEMPO <span data-tui="input" data-cols="5" data-label="Tempo"><input id="bpm" value="128" inputmode="decimal" maxlength="5"></span>
@@ -51,6 +51,8 @@ ENGINE
   <pre class="at live" id="l-desk" style="--x:2;--y:5" tabindex="0" role="application" aria-label="Mixer. Arrow keys choose a track and a knob, Alt with the arrows turns it, Delete puts it back, Escape closes."></pre>
   <pre class="at live" id="l-gen" style="--x:2;--y:5" tabindex="0" role="application" aria-label="Generate. Up and down choose a style, Enter writes a pattern, T mutates it, W writes a song, Escape closes."></pre>
   <pre class="at live" id="l-cut" style="--x:2;--y:5" tabindex="0" role="application" aria-label="Sample editor. Up and down choose a setting, left and right change it or move the cursor, Enter plays, R records, O opens a folder, Escape closes."></pre>
+  <pre class="at live" id="l-song" style="--x:2;--y:5" tabindex="0" role="application" aria-label="Song. Up and down choose the parts, a track, an audio lane or a drawn knob; left and right move in time; Space plays from here; Escape closes."></pre>
+  <pre class="at live" id="l-out" style="--x:2;--y:5" tabindex="0" role="application" aria-label="Export. Up and down choose, left and right change, E exports audio, M MIDI, S saves the project, L loads one, Escape closes."></pre>
   <pre class="at live" id="l-side" style="--x:139;--y:7" aria-hidden="true"></pre>
   <div class="at" id="say" style="--x:1;--y:43;--w:158" aria-live="polite"></div>
   <pre class="at bar" id="keys" style="--x:0;--y:44;--w:160"></pre>
@@ -64,11 +66,11 @@ Alt ← →      one octave                  H       hear the track
 Shift arrows select                      P       piano roll
 Cmd C X V    copy, cut, paste            B       browse 150 sounds
 Cmd A        select the track            V       knobs, LFOs, envelopes
-Delete       erase                       X       mixer and effects
+Delete       erase                       X  G    mixer, generate
 PgUp PgDn    32 steps back, on           C  W    edit, load a sample
 [ ]          other pattern               U  R    undo, redo
 D            duplicate the pattern       F1 F2   help, theme
-L            lock: knobs change the step G       generate, write a song
+L            lock: knobs change the step A  O    song, export and files
 
 <span class="cf-h">WHAT A STEP SHOWS</span>                        <span class="cf-h">OTHER BOXES</span>
 ▂▂ ▅▅ ██     velocity                    Tab     next box
@@ -82,6 +84,7 @@ L            lock: knobs change the step G       generate, write a song
 </pre>
 </div>
 <input type="file" id="file" accept="audio/*,.wav" hidden>
+<input type="file" id="project" accept=".breaker" hidden>
 <input type="file" id="folder" webkitdirectory multiple hidden>
 <noscript>This page needs JavaScript.</noscript>
 </body>

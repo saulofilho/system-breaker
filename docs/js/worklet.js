@@ -5,9 +5,9 @@ class Breaker extends AudioWorkletProcessor {
   init(bytes) { const x = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}).exports; x._initialize?.(); x.sb_init(sampleRate); this.x = x; this.wait.forEach((m) => this.take(m)); this.wait = []; this.port.postMessage({ ready: true }); }
   take(m) {
     const x = this.x;
-    if (m.begin) { const { k, n } = m.begin; this.room[k] = x.sb_sample_begin(k, Math.max(1, n)); if (!this.room[k]) this.port.postMessage({ full: k }); return; }
-    if (m.chunk) { const { k, at, data } = m.chunk; if (this.room[k]) new Float32Array(x.memory.buffer, this.room[k] + at * 4, data.length).set(data); return; }
-    if (m.end) { x.sb_sample_end(m.end.k, m.end.n, m.end.rate); return; }
+    if (m.begin) { const { k, n, source, stereo } = m.begin, i = source ? 16 + k : k; this.room[i] = source ? n && x.sb_source_begin(k, n, +stereo) : x.sb_sample_begin(k, Math.max(1, n)); if (!this.room[i] && (n || !source)) this.port.postMessage({ full: i }); if (source && !n) x.sb_source_begin(k, 0, 0); return; }
+    if (m.chunk) { const { at, data, source } = m.chunk, i = source ? 16 + m.chunk.k : m.chunk.k; if (this.room[i]) new Float32Array(x.memory.buffer, this.room[i] + at * 4, data.length).set(data); return; }
+    if (m.end) { if (m.end.source) x.sb_source_end(m.end.k, m.end.n, m.end.rate); else x.sb_sample_end(m.end.k, m.end.n, m.end.rate); return; }
     for (const [f, ...a] of m) x["sb_" + f](...a);
   }
   process(_, [out]) {
@@ -18,7 +18,7 @@ class Breaker extends AudioWorkletProcessor {
     const c = x.sb_step_count(); if (c !== this.seen) { this.seen = c; this.steps.push([x.sb_step_now(), currentTime + Math.max(0, x.sb_step_offset()) / sampleRate, x.sb_pattern_now(), x.sb_row()]); }
     this.busy += now() - t;
     if (++this.n === EVERY) {
-      this.port.postMessage({ steps: this.steps, peaks: Array.from({ length: 16 }, (_, k) => x.sb_peak(k)), out: this.out, down: [0, 1, 2].map((i) => x.sb_down(i)), voices: x.sb_voices(), row: x.sb_row(), load: this.busy / ((EVERY * 128 * 1000) / sampleRate), scope: this.scope.slice() });
+      this.port.postMessage({ steps: this.steps, peaks: Array.from({ length: 16 }, (_, k) => x.sb_peak(k)), out: this.out, down: [0, 1, 2].map((i) => x.sb_down(i)), lanes: [0, 1, 2, 3].map((i) => x.sb_lane_peak(i)), voices: x.sb_voices(), row: x.sb_row(), load: this.busy / ((EVERY * 128 * 1000) / sampleRate), scope: this.scope.slice() });
       this.n = 0; this.out = [0, 0]; this.busy = 0; this.steps = [];
     }
     return true;
@@ -27,6 +27,6 @@ class Breaker extends AudioWorkletProcessor {
 registerProcessor("breaker", Breaker);
 // Listens to the microphone and hands over what it hears, in one channel.
 registerProcessor("recorder", class extends AudioWorkletProcessor {
-  constructor() { super(); this.buf = new Float32Array(2048); this.n = 0; }
-  process([input]) { const c = input.length; if (!c) return true; for (let i = 0; i < input[0].length; i++) { let v = 0; for (let j = 0; j < c; j++) v += input[j][i]; this.buf[this.n++] = v / c; if (this.n === 2048) { this.port.postMessage(this.buf); this.n = 0; } } return true; }
+  constructor() { super(); this.buf = new Float32Array(2048); this.n = 0; this.told = false; }
+  process([input]) { const c = input.length; if (!c) return true; if (!this.told) { this.told = true; this.port.postMessage({ from: currentTime }); } for (let i = 0; i < input[0].length; i++) { let v = 0; for (let j = 0; j < c; j++) v += input[j][i]; this.buf[this.n++] = v / c; if (this.n === 2048) { this.port.postMessage(this.buf); this.n = 0; } } return true; }
 });

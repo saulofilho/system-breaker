@@ -147,7 +147,10 @@ Each phase ends usable, with tests green and the README updated.
    page and with no dropout. The microphone was tested with a tone in its place, not with a real one, and the sorting of a
    folder only with sounds made here.*
 7. **Song and export.** Rows, timeline, audio lanes, automation, WAV, stems, MIDI file, project file.
-   *Done when:* the stems add up to the mix with the master effects off; a 4-minute song exports in under a minute.
+   *Done when:* the stems add up to the mix with the master effects off; a 4-minute song exports in under a minute. *Done 2026-12-26:
+   the stems and the mix without the master differ by less than one part in a million (`tests/song.test.mjs`); 4 minutes with
+   all stems take 14 s (M2 Pro, in Node). In Chrome, one minute of a song with 4 audio lanes and 8 drawn knobs, exported
+   three times meanwhile, had 0 dropouts. Not yet judged by ear; the microphone was tested with a tone made by the page.*
 8. **Live and MIDI.** Scenes, XY pads, performance recording, Web MIDI notes, knobs and clock.
 9. **Release 1.0.** Six demo songs, guided tour, manual, shortcut sheet, offline install as a desktop web app, landing
    page, share image, checks in Chrome, Firefox and Safari.

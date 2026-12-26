@@ -29,6 +29,9 @@ export function script() {
   for (let i = 0; i < 120; i++) { const j = Math.floor(R() * master.length), h = Math.floor(R() * strip.length); o.push(R() < 0.3 ? `z ${j} ${any(master[j])}` : `k ${Math.floor(R() * 16)} ${h} ${any(strip[h])}`, `b ${1 + Math.floor(R() * 30)}`); if (i % 30 === 0) o.push(`t ${(60 + R() * 120).toFixed(2)}`); }
   o.push("stop", "b 1500", "j 3", "y 0 1 1", "y 1 0 2", "y 2 1 1", "t 174", "u 0", "b 2400");
   o.push("h 15 0 0", "h 15 1 2000", "h 15 2 5111", "d 15 3", "e 15 6", "h 14 0 0", "h 14 1 9000", "d 14 2", "e 14 6");                // slices, on both samples
-  for (let i = 0; i < 12; i++) o.push(`g ${14 + (i % 2)} 0.9 ${58 + i}`, "b 25"); return o;                                    // a song of four bars, to its end
+  for (let i = 0; i < 12; i++) o.push(`g ${14 + (i % 2)} 0.9 ${58 + i}`, "b 25");
+  o.push("S 0 40000 1 44100", "S 3 30000 0 48000", "L 0 0.8 0.3 0 0 0.4 0.3", "L 2 0.6 0.9 0 0 0 0", "C 0 0 0 1.37 0 40000 0.7 0 0.1", "C 1 2 3 9 500 20000 0.5 0.05 0", "C 2 0 0 20 8000 9000 1.2 0 0", "K 3");   // audio, drawn knobs, stems
+  [[0, 2, 1], [0, 5, 0], [1, 7, 8], [2, 3, 0], [3, 4, 0], [4, 0, 13], [4, 0, 5]].forEach(([kind, k, i], j) => { o.push(`A ${j} ${kind} ${k} ${i}`); for (let s = Math.floor(R() * 9); s < 60; s += 1 + Math.floor(R() * 20)) o.push(`P ${j} ${s} ${R().toFixed(3)}`); });
+  o.push("N 7", "u 0", "b 500", "p 2 1 700", "t 133", "b 300", "T 1", "b 900", "stop", "b 200", "u 1", "b 700", "stop", "T 0", "b 60"); return o;                                    // a song of four bars, to its end
 }
 if (process.argv[2]) writeFileSync(process.argv[2], script().join("\n") + "\n");

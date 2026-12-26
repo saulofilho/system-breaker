@@ -40,6 +40,14 @@ int main(int argc, char** argv) {
         else if (op[0] == 'a' && get(3)) { float* d = g.sampleBegin(int(a[0])); for (int i = 0; i < int(a[1]); ++i) d[i] = float(double((i * 7919) % 2000) / 1000.0 - 1.0); g.sampleEnd(int(a[0]), int(a[1]), float(a[2])); }
         else if (op[0] == 'h' && get(3)) g.setSlice(int(a[0]), int(a[1]), int(a[2]));
         else if (op[0] == 'd' && get(2)) g.setSlices(int(a[0]), int(a[1]));
+        else if (op[0] == 'A' && get(4)) g.setAuto(int(a[0]), int(a[1]), int(a[2]), int(a[3]));
+        else if (op[0] == 'P' && get(3)) g.addPoint(int(a[0]), float(a[1]), float(a[2]));
+        else if (op[0] == 'N' && get(1)) g.setAutos(int(a[0]));
+        else if (op[0] == 'S' && get(4)) { const int n = int(a[1]), two = int(a[2]); float* d = g.sourceBegin(int(a[0]), n, two != 0); for (int i = 0; i < n * (1 + two); ++i) d[i] = float(double((i * 7919) % 2000) / 1000.0 - 1.0); g.sourceEnd(int(a[0]), n, float(a[3])); }
+        else if (op[0] == 'C' && get(9)) g.setClip(int(a[0]), int(a[1]), int(a[2]), a[3], int(a[4]), int(a[5]), float(a[6]), float(a[7]), float(a[8]));
+        else if (op[0] == 'K' && get(1)) g.setClips(int(a[0]));
+        else if (op[0] == 'L' && get(7)) g.setLane(int(a[0]), float(a[1]), float(a[2]), a[3] != 0, a[4] != 0, float(a[5]), float(a[6]));
+        else if (op[0] == 'T' && get(1)) g.setTaps(a[0] != 0);
         else if (op[0] == 'b' && get(1)) for (int b = 0; b < int(a[0]); ++b) { g.process(l, r, sb::kBlock); std::fwrite(l, 4, sb::kBlock, out); std::fwrite(r, 4, sb::kBlock, out); }
         else return 3;
     }

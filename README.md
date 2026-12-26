@@ -1,9 +1,9 @@
 # SYSTEM BREAKER
 
 A music studio in text mode, for desktop browsers. 16 tracks, 64 patterns of up to 128 steps, 17 sound
-engines, 150 presets, a sample editor, a mixer with effects and a generator that writes patterns and whole songs, on one screen of 160 x 45 characters. The sound comes from a C++ core compiled to WebAssembly. No account, no server, nothing to install.
+engines, 150 presets, a sample editor, a mixer with effects, a generator that writes patterns and whole songs, a song timeline with audio and automation, and export to WAV, stems and MIDI, on one screen of 160 x 45 characters. The sound comes from a C++ core compiled to WebAssembly. No account, no server, nothing to install.
 
-This is **phase 6** of [the plan](PLAN.md): the sample editor.
+This is **phase 7** of [the plan](PLAN.md): the song and export.
 
 ![The studio: pattern, track, project, mixer and sample panels in text mode](docs/media/studio.png)
 
@@ -16,6 +16,8 @@ This is **phase 6** of [the plan](PLAN.md): the sample editor.
 ![GENERATE: ten styles, the tracks one seed wrote, and a song built around them](docs/media/generate.png)
 
 ![The sample editor: the original in slices above, its settings and what really plays below](docs/media/sample.png)
+
+![The song: parts, the sixteen tracks, four audio lanes and one drawn knob](docs/media/song.png)
 
 ## Run it
 
@@ -39,7 +41,7 @@ Open <http://localhost:9433> and press Space. It needs a window about 1280 pixel
 - **Sounds** (B): 150 presets in six groups. The arrows try them on the track, Enter keeps one, Escape goes back.
 - **Movement** (V): 2 LFOs and 2 envelopes per track. Each moves a knob, the pitch or the volume. LFOs follow the tempo or run free.
 - **Samples:** drop a sound on a track, press W, or record from the microphone. Up to 60 seconds each, in mono, and 128 MB
-  for all tracks together.
+  for all tracks and audio lanes together.
 - **Sample editor** (C): start, end, fades, gain, normalise, reverse, pitch without changing the length, stretch without
   changing the pitch, fit to a number of steps at any tempo. The original is never changed.
 - **Slices:** at the hits, in equal parts, or by hand, up to 64. Each one plays on its own note, from C4 up. N writes them
@@ -56,11 +58,18 @@ Open <http://localhost:9433> and press Space. It needs a window about 1280 pixel
   and switch between them. It works on music made by hand, too. Tracks hold one sound for all patterns, so a new seed changes how the other patterns sound.
 - **Write a song:** takes the pattern you hear and makes an intro, builds, a break, drops and an ending from it, in empty
   patterns. It plays from any part to the end.
+- **Song** (A): parts with their own length and pattern. Add, copy, move, rename them, and let any track rest in any part.
+- **Audio lanes:** 4, for sounds of up to 5 minutes in stereo. Load or record while the song plays, then move, trim, cut in
+  two, fade. They have level, pan, mute, solo and both sends.
+- **Automation:** draw any knob of a track, the mixer or the master along the song, up to 32 of them. After the song each
+  knob goes back to its own place. Parts carry their audio and their lines when they move.
+- **Export** (O): the song or one pattern as WAV in 16, 24 or 32 bits, alone or with a stem for every track, lane, the delay
+  and the reverb. Made by the same core you hear, so it is the same sound. You can keep playing while it works.
+- **MIDI file:** the notes as they were played, with arpeggios, repeats and chance. Knobs and audio are not in it.
+- **Project file** (`.breaker`): everything, sounds included, to keep or open in another browser.
 - **Undo** for every change, with the list on screen. A drag is one step.
 - **Autosave** in this browser, samples included.
 - Five colour themes (F2). F1 shows every key.
-
-Editing the song by hand and export come in later phases, so they are not on the screen.
 
 ### What a step shows
 
@@ -86,6 +95,9 @@ Editing the song by hand and export come in later phases, so they are not on the
 | `docs/js/styles.js`, `generate.js` | the ten styles as rules, and what turns a seed into music |
 | `docs/js/sample.js`, `sample-worker.js` | the arithmetic of the sample editor, and the Worker it runs in |
 | `docs/js/kit.js` | sorts sounds by how they sound and picks a kit |
+| `docs/js/song.js` | parts, audio clips and drawn knobs |
+| `docs/js/bounce.js`, `export-worker.js` | renders the song faster than real time, in a Worker |
+| `docs/js/files.js`, `midi.js` | WAV, ZIP, project files, MIDI files |
 | `docs/js/project.js` | project data, undo, versions, autosave |
 | `docs/play/` | the screen, drawn with [Cellframe](https://github.com/saulofilho/cellframe) |
 | `docs/moodboard/` | the mood board, kept as it was |
@@ -109,10 +121,12 @@ checked for tuning over four octaves, and every preset for loudness and clipping
 the delay in samples, the reverb by the time it takes to fall 60 dB, the limiter by turning every knob at random.
 GENERATE is checked for 200 seeds of each style: the kick where the style wants it, every note in key, no two alike. A
 fingerprint fails the tests if an old seed ever changes. For the sample editor, cuts, stretches and slices are compared
-sample by sample, in the arithmetic and in the sound the core makes.
+sample by sample, in the arithmetic and in the sound the core makes. For export, the stems must add up to the mix without the
+master, the mix must equal what the page plays bit by bit, and a project file must bring back every sample.
 
 `node tools/ui.mjs` uses the screen with real keys and mouse in Chrome and checks what each one did.
 `node tools/seeds.mjs 1000` renders 1,000 seeds of each style and lists any that is silent or clips.
 `node tools/load.mjs` measures the CPU and fails if an engine is over its budget. `node tools/mixload.mjs` does the same with every
 effect on. `node tools/levels.mjs` measures the loudness of each engine. `node tools/presets.mjs` levels the presets again after a change to an engine or a preset, and
-`node tools/longrun.mjs 10` plays for 10 minutes in Chrome while resizing the page and counts dropouts.
+`node tools/longrun.mjs 10` plays for 10 minutes in Chrome while resizing the page and counts dropouts. With `1 shot.png song` it plays
+a song with audio and automation, and exports it over and over meanwhile.

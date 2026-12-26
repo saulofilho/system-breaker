@@ -1,6 +1,6 @@
 // The studio's screen: 160 x 45 text cells. Cellframe draws the frames and controls; the layers here draw what moves.
 import { History, load, defaults, restore, saveProject, saveSample, keepOld, emptyPattern, isEmpty, TRACKS, PATTERNS, MAX_STEPS, NOTES, LOCKS, WHEN, ARP, SCALES, VERSION, still, targetsOf } from "../js/project.js";
-import { demo, factory } from "../js/demo.js";
+import { demo, factory } from "../js/demo.js"; import { arrange } from "./arrange.js"; import { exporting } from "./out.js"; import { openFile } from "../js/files.js"; import { clipsOf, LANE_SECONDS } from "../js/song.js";
 import { Audio } from "../js/audio.js"; import { presets, CATEGORIES } from "../js/presets.js"; import { STYLES, AMOUNTS, generateInto, mutateInto, otherSlot, songInto, kept, partOf } from "../js/generate.js";
 import { raw, region, isPlain, keyOf, hits, parts, outline, slicesToSteps, MAX_SECONDS, SLICES, PITCH, STRETCH, FITS } from "../js/sample.js"; import { features, kindOf, pickKit, KINDS } from "../js/kit.js";
 const $ = (id) => document.getElementById(id), app = $("app"), CF = () => window.Cellframe;
@@ -35,19 +35,26 @@ function setSample(k) {
   const t = P.tracks[k], d = dish(t); if (!d && usesSample(t) && samples.has(t.sample)) return cook(); cook(); if (!audio.node) return; const key = d?.key ?? ""; if (sent[k] === key) return;
   if (d && held[k] === d.data) audio.send(...audio.sliceCmds(k, d.marks)); else audio.sample(k, d); sent[k] = key; held[k] = d?.data ?? null;
 }
+// The sounds of the audio lanes: each different one has a place in the core, sent once.
+const slots = Array(32).fill(null); let clipsWere = "";
+function setLanes(force) {
+  if (!audio.node) return; const need = new Set(clipsOf(P.song).map((c) => c.id).filter((id) => samples.has(id))); slots.forEach((id, i) => { if (id && !need.has(id)) { slots[i] = null; audio.source(i, null); } });
+  for (const id of need) if (!slots.includes(id)) { const i = slots.indexOf(null); if (i < 0) break; slots[i] = id; audio.source(i, samples.get(id)); }
+  const c = audio.clipCmds(P, (id) => { const slot = slots.indexOf(id); return slot < 0 ? null : { slot, rate: samples.get(id).rate }; }), s = JSON.stringify(c); if (force || s !== clipsWere) { clipsWere = s; audio.send(...c); }   // the same clips are not sent again, so what sounds goes on
+}
 // No gap was long enough: empty the pool and pack it again, once. If that fails there is truly no room.
-audio.onfull = (k) => { if (Date.now() - tidy < 3000) return say(`${P.tracks[k].name} stays silent: all samples together may take 128 MB.`); tidy = Date.now(); for (let j = 0; j < TRACKS; j++) audio.sample(j, null); sent.fill(null); held.fill(null); for (let j = 0; j < TRACKS; j++) setSample(j); };
+audio.onfull = (k) => { if (Date.now() - tidy < 3000) return say(`${P.tracks[k]?.name ?? "An audio lane"} stays silent: all samples together may take 128 MB.`); tidy = Date.now(); for (let j = 0; j < TRACKS; j++) audio.sample(j, null); slots.forEach((id, i) => id && audio.source(i, null)); slots.fill(null); sent.fill(null); held.fill(null); for (let j = 0; j < TRACKS; j++) setSample(j); setLanes(true); };
 function changed(path) {
   const [root, k, what, x, y] = path; dirty = true;
   if (root === "bpm") { audio.send(["tempo", P.bpm]); $("bpm").value = P.bpm; if (P.tracks.some((t) => t.cut?.fit)) for (let j = 0; j < TRACKS; j++) setSample(j); }
   else if (root === "master") audio.send(...(k === undefined ? audio.masterCmds(P) : [["master", fx.master.findIndex((p) => p.id === k), P.master[k]]]));
-  else if (root === "song") audio.send(...audio.songCmds(P)); else if (root === "gen" || what === "keep") {}
+  else if (root === "song") { audio.send(...audio.rowCmds(P), ...audio.autoCmds(P)); setLanes(); } else if (root === "autos") audio.send(...audio.autoCmds(P)); else if (root === "lanes") audio.send(...audio.laneCmds(P)); else if (root === "gen" || root === "name" || what === "keep") {}
   else if (root === "pats") {
     if (what === undefined || !P.pats[k]) audio.send(...audio.patCmds(P, k)); else if (what === "len") audio.send(["length", k, x, P.pats[k].len[x]]);
     else audio.send(...audio.stepCmds(engOf(P.tracks[x]), k, x, y, P.pats[k].steps[x][y]));
     if (k === pat && x === cur[0]) hitDirty = true;
   }
-  else if (what === "engine" || (what === "p" && x === undefined)) { audio.send(...audio.trackCmds(P.tracks[k], k)); if (what === "engine") setSample(k); hitDirty = true; }
+  else if (what === "engine" || (what === "p" && x === undefined)) { audio.send(...audio.trackCmds(P.tracks[k], k)); if (what === "engine") { setSample(k); audio.send(...audio.autoCmds(P)); } hitDirty = true; }
   else if (what === "p") { audio.send(["param", k, engOf(P.tracks[k]).params.findIndex((p) => p.id === x), P.tracks[k].p[x]]); hitDirty = true; }
   else if (what === "m" || what === "trim") { audio.send(...audio.modCmds(P.tracks[k], k), ["trim", k, P.tracks[k].trim]); hitDirty = true; }
   else if (what === "sample" || what === "cut") { setSample(k); hitDirty = true; }
@@ -60,8 +67,9 @@ async function save() { clearTimeout(saveT); saveT = 0; if (!canSave) return; tr
 addEventListener("visibilitychange", () => document.hidden && saveT && save()); addEventListener("pagehide", () => saveT && save());
 function everything() {
   sent.fill(null); held.fill(null);
-  audio.send(["tempo", P.bpm], ["pattern", pat], ...audio.masterCmds(P), ...audio.songCmds(P)); P.pats.forEach((q, i) => q && audio.send(...audio.patCmds(P, i)));
+  audio.send(["tempo", P.bpm], ["pattern", pat], ...audio.masterCmds(P), ...audio.rowCmds(P), ...audio.laneCmds(P)); P.pats.forEach((q, i) => q && audio.send(...audio.patCmds(P, i)));
   for (let k = 0; k < TRACKS; k++) { audio.send(...audio.trackCmds(P.tracks[k], k), ...audio.stripCmds(P.tracks[k], k), mixCmd(k), audio.arpCmd(P.tracks[k], k)); setSample(k); }
+  audio.send(...audio.autoCmds(P)); slots.fill(null); setLanes(true);
 }
 const sound = () => audio.start(everything).then(() => true, (e) => { console.error(e); say("The sound could not start: " + e.message); return false; });
 
@@ -267,8 +275,8 @@ const flip = (k, w) => { const t = P.tracks[k]; edit(`${t.name} ${w} ${t[w] ? "o
 const undo = () => { const l = H.undo(); say(l ? "Undone: " + l : "Nothing to undo."); dirty = true; }, redo = () => { const l = H.redo(); say(l ? "Done again: " + l : "Nothing to redo."); dirty = true; };
 let busy = false;
 async function toggle() { if (busy) return; busy = true; try { if (audio.playing) { audio.stop(); now = null; } else if (await sound()) { audio.send(["pattern", pat]); audio.play(); } CF().set($("b-play"), audio.playing ? "Stop" : "Play"); } finally { busy = false; dirty = true; } }
-function whole(label, p) { edit(label, [["bpm", "root", "scale", "master", "gen", "song"].map((x) => [[x], p[x]]), p.tracks.flatMap((t, k) => Object.entries(t).map(([w, v]) => [["tracks", k, w], v])), p.pats.map((q, i) => [["pats", i], q])].flat()); }
-function room(name) { app.classList.toggle("room", !!name); app.classList.toggle("rolling", name === "roll"); app.classList.toggle("browsing", name === "sounds"); app.classList.toggle("mixing", name === "desk"); app.classList.toggle("writing", name === "gen"); writing = name === "gen"; app.classList.toggle("cutting", name === "cut"); cutting = name === "cut"; rolling = name === "roll"; browsing = name === "sounds"; mixing = name === "desk"; title("roll", { sounds: "SOUNDS", desk: "MIXER", gen: "GENERATE", cut: "SAMPLE" }[name] ?? "PIANO ROLL"); if (name) CF().refresh(); $({ roll: "l-roll", sounds: "l-brow", desk: "l-desk", gen: "l-gen", cut: "l-cut" }[name] ?? "l-seq").focus({ preventScroll: true }); dirty = true; }
+function whole(label, p) { edit(label, [["name", "bpm", "root", "scale", "master", "gen", "song", "lanes", "autos"].map((x) => [[x], p[x]]), p.tracks.flatMap((t, k) => Object.entries(t).map(([w, v]) => [["tracks", k, w], v])), p.pats.map((q, i) => [["pats", i], q])].flat()); }
+function room(name) { app.classList.toggle("room", !!name); app.classList.toggle("rolling", name === "roll"); app.classList.toggle("browsing", name === "sounds"); app.classList.toggle("mixing", name === "desk"); app.classList.toggle("writing", name === "gen"); writing = name === "gen"; app.classList.toggle("cutting", name === "cut"); cutting = name === "cut"; app.classList.toggle("arranging", name === "song"); arr.on = name === "song"; app.classList.toggle("exporting", name === "out"); outing = name === "out"; rolling = name === "roll"; browsing = name === "sounds"; mixing = name === "desk"; title("roll", { sounds: "SOUNDS", desk: "MIXER", gen: "GENERATE", cut: "SAMPLE", song: "SONG", out: "EXPORT" }[name] ?? "PIANO ROLL"); if (name) CF().refresh(); $({ roll: "l-roll", sounds: "l-brow", desk: "l-desk", gen: "l-gen", cut: "l-cut", song: "l-song", out: "l-out" }[name] ?? "l-seq").focus({ preventScroll: true }); dirty = true; }
 function roll(on) { if (on) { anchor = null; pitch = at()?.n[0] ?? noteOf(cur[0]); low = pitch - 13; room("roll"); say("Piano roll. Escape goes back."); } else { room(null); tellStep(); } }
 
 // ---------- the mixer room ----------
@@ -415,17 +423,31 @@ function drawCut() {
 function grab(x) { const per = (vw[1] - vw[0]) / CW, at = vw[0] + x * per, [a, b] = reg(), m = inside().find((v) => Math.abs(v - at) < per * 1.2); return m !== undefined ? { mark: m } : Math.abs(a - at) < per * 1.5 ? { edge: "start" } : Math.abs(b - at) < per * 1.5 ? { edge: "end" } : null; }
 const newSample = async (s) => { const id = crypto.randomUUID(); samples.set(id, s); if (canSave) await saveSample(id, s).catch((e) => { console.warn(e); say("The sample plays, but this browser has no room to keep it."); }); return id; };
 const wear = (k, id) => [...(usesSample(P.tracks[k]) ? [] : swap(k, engines.find((x) => x.id === "sampler"))), [["tracks", k, "sample"], id], [["tracks", k, "cut"], null]];
-async function record() {
-  if (rec) { const r = rec; rec = null; r.stream.getTracks().forEach((x) => x.stop()); r.src.disconnect(); r.node.port.onmessage = null; dirty = true; let top = 0; const data = new Float32Array(Math.min(r.n, MAX_SECONDS * audio.ctx.sampleRate)); let at = 0; for (const c of r.parts) { data.set(c.subarray(0, data.length - at), at); at += c.length; if (at >= data.length) break; } for (const v of data) top = Math.max(top, Math.abs(v)); if (top < 1e-4) return say("The microphone gave only silence."); const n = [...samples.values()].filter((x) => /^Recording/.test(x.name)).length + 1, k = r.k, id = await newSample({ name: "Recording " + n, rate: audio.ctx.sampleRate, data }); edit(`${P.tracks[k].name} records`, wear(k, id)); return say(`Recording ${n} is on ${P.tracks[k].name}. Cut it with START and END.`); }
+async function record(to = null) {
+  if (rec) { const r = rec; rec = null; r.stream.getTracks().forEach((x) => x.stop()); r.src.disconnect(); r.node.port.onmessage = null; dirty = true; let top = 0; const longest = r.to ? LANE_SECONDS : MAX_SECONDS, data = new Float32Array(Math.min(r.n, longest * audio.ctx.sampleRate)); let at = 0; for (const c of r.parts) { data.set(c.subarray(0, data.length - at), at); at += c.length; if (at >= data.length) break; } for (const v of data) top = Math.max(top, Math.abs(v)); if (top < 1e-4) return say("The microphone gave only silence."); const n = [...samples.values()].filter((x) => /^Recording/.test(x.name)).length + 1, k = r.k, id = await newSample({ name: "Recording " + n, rate: audio.ctx.sampleRate, data });
+    if (r.to) { const lag = audio.ctx.outputLatency || audio.ctx.baseLatency || 0, from = clamp((audio.songAt ?? r.from) + lag + (r.src.mediaStream.getAudioTracks()[0]?.getSettings().latency ?? 0) - r.from, 0, data.length / audio.ctx.sampleRate - 0.01); if (audio.playing) await toggle(); arr.add(id, r.to.lane, r.to.step, from); return say(`Recording ${n} is on ${P.lanes[r.to.lane].name}, in time with the song. Alt with the arrows moves it if it is not.`); } edit(`${P.tracks[k].name} records`, wear(k, id)); return say(`Recording ${n} is on ${P.tracks[k].name}. Cut it with START and END.`); }
   if (asking) return say("The browser is still asking about the microphone."); asking = true; try {
     if (!navigator.mediaDevices?.getUserMedia) return say("This browser gives no microphone here."); if (!(await sound())) return; say("Allow the microphone to record. It stays in this browser.");
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }), src = audio.ctx.createMediaStreamSource(stream), node = new AudioWorkletNode(audio.ctx, "recorder", { numberOfOutputs: 0 });
-    if (!cutting) { stream.getTracks().forEach((x) => x.stop()); return; } rec = { stream, src, node, parts: [], n: 0, peak: 0, k: cur[0] }; node.port.onmessage = ({ data }) => { if (!rec) return; rec.parts.push(data); rec.n += data.length; for (const v of data) rec.peak = Math.max(rec.peak, Math.abs(v)); dirty = true; if (rec.n >= MAX_SECONDS * audio.ctx.sampleRate) record(); }; src.connect(node); say("Recording. R stops.");
+    if (!cutting && !(to && arr.on)) { stream.getTracks().forEach((x) => x.stop()); return; } rec = { stream, src, node, parts: [], n: 0, peak: 0, k: cur[0], to, from: 0 }; node.port.onmessage = ({ data }) => { if (!rec) return; if (data.from !== undefined) { rec.from = data.from; return; } rec.parts.push(data); rec.n += data.length; for (const v of data) rec.peak = Math.max(rec.peak, Math.abs(v)); dirty = true; if (rec.n >= (rec.to ? LANE_SECONDS : MAX_SECONDS) * audio.ctx.sampleRate) record(); }; src.connect(node); if (to) await playSong(to.part); say("Recording. R stops.");
   } catch (e) { console.warn(e); say("The microphone was not allowed, or there is none."); } finally { asking = false; }
+}
+// ---------- the song room and the export room ----------
+let outing = false; const seen = { get P() { return P; }, fx, engines, samples, audio, edit, say, sp, fill, pad, two, clamp, rows, db, show: fxShow, fromBar, toBar, room, undo, quiet, go, draw: () => (dirty = true), pat: () => pat, cur: () => cur[0], now: () => (audio.playing ? now : null), gesture: () => gesture, playing: () => audio.playing, recording: () => !!rec };
+const arr = arrange({ ...seen, P, anySolo: () => P.tracks.some((t) => t.solo) || P.lanes.some((t) => t.solo), play: (i) => (audio.playing ? toggle() : playSong(i)), out: () => openOut(true), pattern: (i) => { room(null); pattern(i); }, load: () => $("file").click(), record: (to) => record(to), stopRecord: () => record() });
+const exporter = exporting({ ...seen, P, pickProject: () => $("project").click(), job: () => ({ engines, mod, fx, wasm: bytes, sources: new Map([...new Set(clipsOf(P.song).map((c) => c.id))].filter((id) => samples.has(id)).map((id) => [id, samples.get(id)])) }), everyDish });
+function openSong(on = !arr.on) { if (on) { room("song"); arr.open(); } else { if (rec) record(); room(null); tellStep(); } }
+function openOut(on = !outing) { if (on) { room("out"); say("Choose what to write. Escape goes back."); } else { room(null); tellStep(); } }
+/** What every track plays, once every edited sample has been cooked. */
+async function everyDish() { for (let i = 0; i < 600; i++) { if (!P.tracks.some((t) => usesSample(t) && samples.has(t.sample) && !dish(t))) return P.tracks.map(dish); cook(); await new Promise((r) => setTimeout(r, 50)); } throw new Error("a sample edit does not finish"); }
+async function laneFile(file, l, step) { if (!file || busy) return; busy = true; try { if (!(await sound())) return; const { cut, ...s } = await decode(file, true), id = await newSample(s); arr.add(id, l, step); say(`${s.name} is on ${P.lanes[l].name}.${cut ? ` Only the first ${LANE_SECONDS / 60} minutes are used.` : " Alt with the arrows moves it."}`); } catch (e) { console.warn(e); say(`${file.name} is not a sound this browser can read.`); } finally { busy = false; } }
+async function openProject(file) {
+  if (!file) return; try { const { project, samples: got } = openFile(new Uint8Array(await file.arrayBuffer())), p = load(project, engines, fx); for (const [id, s] of got) if (!samples.has(id)) { samples.set(id, s); if (canSave) await saveSample(id, s).catch((e) => { console.warn(e); say("The project opens, but this browser has no room to keep its sounds."); }); }
+    if (audio.playing) await toggle(); whole(`open ${file.name}`, p); pattern(0); hitDirty = dirty = true; say(`${file.name} is open. U returns to what was here before.`); } catch (e) { console.warn(e); say(`${file.name} could not be opened: ${e.message}.`); }
 }
 // ---------- a folder, sorted by sound ----------
 let files = [], fp = [0, 0], turns = 0, scan = 0, still1 = null; const FC = 19, FR = 25, inKind = (c) => files.filter((x) => x.kind === c);
-async function decode(file) { const b = await audio.ctx.decodeAudioData(await file.arrayBuffer()), n = Math.min(b.length, MAX_SECONDS * b.sampleRate), data = new Float32Array(n); if (n < 2) throw new Error("empty"); for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) data[i] += d[i] / b.numberOfChannels; } return { name: file.name.replace(/\.[^.]+$/, ""), rate: b.sampleRate, data, cut: b.length > n }; }
+async function decode(file, lane = false) { const b = await audio.ctx.decodeAudioData(await file.arrayBuffer()); if (lane) { const n = Math.min(b.length, LANE_SECONDS * b.sampleRate); if (n < 2) throw new Error("empty"); const side = (c) => b.getChannelData(c).slice(0, n); return { name: file.name.replace(/\.[^.]+$/, ""), rate: b.sampleRate, data: side(0), ...(b.numberOfChannels > 1 ? { right: side(1) } : {}), cut: b.length > n }; } const n = Math.min(b.length, MAX_SECONDS * b.sampleRate), data = new Float32Array(n); if (n < 2) throw new Error("empty"); for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) data[i] += d[i] / b.numberOfChannels; } return { name: file.name.replace(/\.[^.]+$/, ""), rate: b.sampleRate, data, cut: b.length > n }; }
 async function openFolder(list) {
   const all = [...list].filter((f) => /\.(wav|aiff?|mp3|ogg|flac|m4a)$/i.test(f.name) && f.size < 60e6).slice(0, 1000), id = ++scan; if (!all.length) return say("There are no sounds in this folder."); if (!(await sound())) return; files = []; fp = [0, 0]; turns = 0; if (!cutting) openCut(true); listing = true; let bad = 0;
   for (const [i, file] of all.entries()) { if (scan !== id || !listing) return; try { const s = await decode(file); files.push({ file, name: s.name, kind: kindOf(features(s.data, s.rate)), len: s.data.length / s.rate }); } catch { bad++; } if (i % 8 === 7 || i === all.length - 1) { say(`Listening to ${i + 1} of ${all.length}.`); dirty = true; await new Promise((r) => setTimeout(r)); } }
@@ -489,7 +511,9 @@ document.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && (key === "z" || key === "y")) { e.preventDefault(); return key === "y" || e.shiftKey ? redo() : undo(); }
   const cmd = e.metaKey || e.ctrlKey; if ((!cmd && t.matches("button") && (key === "enter" || key === " "))) return;
   const ar = { arrowup: [0, 1], arrowdown: [0, -1], arrowleft: [-1, 0], arrowright: [1, 0] }[key], [k, s] = cur, end = Math.max(...Q().len);
-  if (cmd && (browsing || mixing || writing || cutting)) return;
+  if (cmd && (browsing || mixing || writing || cutting || arr.on || outing)) return;
+  if (arr.on) { if (rec && !["r", " ", "escape"].includes(key)) return e.preventDefault(); if (rec && key === " ") { record(); return e.preventDefault(); } if (e.altKey && !ar) return; if (arr.key(e, key, ar)) return e.preventDefault(); if (key === "escape" || key === "a") { openSong(false); e.preventDefault(); } return; }
+  if (outing) { if (e.altKey) return; if (exporter.key(e, key, ar)) return e.preventDefault(); if (key === "escape" || key === "o") openOut(false); else if (key === " ") toggle(); else if (key === "u") undo(); else if (key === "a") openSong(true); else return; return e.preventDefault(); }
   if (cmd) {
     if (key === "c") copy(); else if (key === "x") { copy(); wipe("cut"); } else if (key === "v") paste(); else if (key === "a") { anchor = [k, 0]; cur = [k, Q().len[k] - 1]; say(`${T().name}: all ${Q().len[k]} steps selected.`); dirty = true; } else return; return e.preventDefault();
   }
@@ -539,7 +563,7 @@ document.addEventListener("keydown", (e) => {
   else if (key === "delete" || key === "backspace") wipe();
   else if (key === " ") toggle(); else if (key === "enter") { gesture++; setStep(!at()); }
   else if (key === "f") { audio.send(["fill", 1]); say("Fill: steps marked fill play while F is held."); }
-  else if (key === "t") tie(); else if (key === "l") setLock(!lock); else if (key === "p") roll(!rolling); else if (key === "b") browse(true); else if (key === "x") openDesk(); else if (key === "g") openGen(true); else if (key === "c") openCut(true); else if (key === "v") turnView(); else if (key === "d") duplicate();
+  else if (key === "t") tie(); else if (key === "l") setLock(!lock); else if (key === "p") roll(!rolling); else if (key === "b") browse(true); else if (key === "x") openDesk(); else if (key === "g") openGen(true); else if (key === "c") openCut(true); else if (key === "a") openSong(true); else if (key === "o") openOut(true); else if (key === "v") turnView(); else if (key === "d") duplicate();
   else if (key === "m") flip(k, "mute"); else if (key === "s") flip(k, "solo"); else if (key === "e") nextEngine(e.shiftKey ? -1 : 1);
   else if (key === "h") hear(k, at()?.n[0] ?? noteOf(k)); else if (key === "u") undo(); else if (key === "r") redo(); else if (key === "w") $("file").click(); else return;
   e.preventDefault();
@@ -592,6 +616,7 @@ drag("l-cut", (x, y) => {
 });
 $("l-cut").addEventListener("dblclick", (e) => { if (!orig() || listing) return; const [x, y] = pt("l-cut", e); if (y >= 1 && y < 12) return mark(); const F = CROWS[Math.floor(y) - 13]; if (F && x < RX && (F.bar || x < CL)) { F.def?.(); sayCut(); } });
 $("l-cut").addEventListener("wheel", (e) => { if (!orig() || listing) return; e.preventDefault(); const w = vw[1] - vw[0]; if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { const a = clamp(vw[0] + (e.deltaX / 400) * w, 0, span() - w); vw = [a, a + w]; dirty = true; } else zoom(2 ** (e.deltaY / 200), vw[0] + (pt("l-cut", e)[0] / CW) * w); }, { passive: false });
+drag("l-song", (x, y) => { if (rec) { record(); return false; } return arr.down(x, y); }, (x, y) => arr.move(x, y)); $("l-song").addEventListener("dblclick", (e) => arr.double(...pt("l-song", e))); drag("l-out", (x, y) => exporter.down(x, y));
 let md = null; const setLevel = (y) => { edit(`${P.tracks[md[0]].name} level`, [[["tracks", md[0], "level"], clamp(1 - (y - 0.5) / (MH - 1))]], "drag" + gesture); say(`${P.tracks[md[0]].name} level: ${db(P.tracks[md[0]].level).toFixed(1)} dB`); };
 drag("l-mix", (x, y) => { const k = Math.floor(x / 4), r = Math.floor(y); if (r === MH + 5) { openDesk(true); return false; } if (k < 0 || k >= TRACKS) return false; go(k); md = [k, r, x, P.tracks[k].pan]; if (r < MH) return setLevel(y); if (r === MH + 3) return flip(k, "mute"), false; if (r === MH + 4) return flip(k, "solo"), false; if (r !== MH + 2) return false; },
   (x, y) => { if (md[1] < MH) return setLevel(y); const v = clamp(md[3] + (x - md[2]) / 12); edit(`${P.tracks[md[0]].name} pan`, [[["tracks", md[0], "pan"], Math.abs(v - 0.5) < 0.02 ? 0.5 : v]], "drag" + gesture); say(`${P.tracks[md[0]].name} pan: ${Math.round((P.tracks[md[0]].pan - 0.5) * 100)}`); });
@@ -604,24 +629,24 @@ for (const id of ["l-par", "l-mix", "l-step"]) for (const n of ["focus", "blur"]
 const click = (id, f) => $(id).addEventListener("click", f);
 click("b-play", toggle); click("b-undo", undo); click("b-redo", redo); click("b-wav", () => $("file").click()); click("b-theme", () => theme((theme.i + 1) % THEMES.length));
 click("b-clear", () => { edits(`clear pattern ${pat + 1}`, Q().steps.flatMap((r, k) => r.flatMap((c, s) => (c ? [[sp1(k, s), null]] : [])))); say(`Pattern ${pat + 1} is empty. U brings its steps back.`); });
-click("b-dup", duplicate); click("b-gen", () => openGen(true)); click("b-cut", () => openCut(true)); $("folder").addEventListener("change", () => { openFolder([...$("folder").files]); $("folder").value = ""; }); click("b-roll", () => roll(!rolling)); click("b-brow", () => browse(true)); click("b-lock", () => setLock(!lock));
+click("b-dup", duplicate); click("b-gen", () => openGen(true)); click("b-cut", () => openCut(true)); click("b-song", () => openSong(true)); click("b-out", () => openOut(true)); $("project").addEventListener("change", () => { openProject($("project").files[0]); $("project").value = ""; }); $("folder").addEventListener("change", () => { openFolder([...$("folder").files]); $("folder").value = ""; }); click("b-roll", () => roll(!rolling)); click("b-brow", () => browse(true)); click("b-lock", () => setLock(!lock));
 click("b-demo", () => { whole("load the demo", demo(engines, mod, fx)); say("The demo is back. U returns to your work."); });
-$("file").addEventListener("change", () => { wav($("file").files[0], cur[0]); $("file").value = ""; });
+$("file").addEventListener("change", () => { arr.on ? laneFile($("file").files[0], ...arr.target()) : wav($("file").files[0], cur[0]); $("file").value = ""; });
 $("bpm").addEventListener("change", () => { const v = parseFloat($("bpm").value.replace(",", ".")); if (v >= 40 && v <= 240) edit(`tempo ${v}`, [[["bpm"], v]]); else say("Tempo goes from 40 to 240."); $("bpm").value = P.bpm; });
 addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("drop"); }); addEventListener("dragleave", (e) => e.relatedTarget || document.body.classList.remove("drop"));
-addEventListener("drop", (e) => { e.preventDefault(); document.body.classList.remove("drop"); const p = seqAt(...pt("l-seq", e)); wav(e.dataTransfer.files[0], !cutting && p && pt("l-seq", e)[0] < 116 ? p[0] : cur[0]); });
+addEventListener("drop", (e) => { e.preventDefault(); document.body.classList.remove("drop"); const f0 = e.dataTransfer.files[0]; if (!f0) return; if (/\.breaker$/i.test(f0.name)) return openProject(f0); if (arr.on) return laneFile(f0, ...(arr.at(...pt("l-song", e)) ?? arr.target())); const p = seqAt(...pt("l-seq", e)); wav(e.dataTransfer.files[0], !cutting && p && pt("l-seq", e)[0] < 116 ? p[0] : cur[0]); });
 
 function frame() {
   requestAnimationFrame(frame);                                            // first, so an error in a drawing never freezes the screen
   if (audio.ctx) {
-    if (audio.playing) { for (const [step, , p, row] of audio.due()) if (step >= 0) { now = { step, pat: p, row }; dirty = true; } if (audio.tele?.row === -2 && !audio.queue.length) { audio.stop(); now = null; CF().set($("b-play"), "Play"); say("The song has ended."); dirty = true; } }
+    if (audio.playing) { for (const [step, , p, row] of audio.due()) if (step >= 0) { now = { step, pat: p, row }; dirty = true; } if (audio.over) { audio.ended(); now = null; CF().set($("b-play"), "Play"); say("The song has ended."); dirty = true; } }
     let mv = false; for (let k = 0; k < TRACKS; k++) { const p = Math.min(1, Math.sqrt(audio.peaks[k])); audio.peaks[k] = 0; let v = p > level[k] ? p : level[k] * 0.92; if (v < 0.01) v = 0; if (v !== level[k]) { level[k] = v; mv = true; } }
-    let m = 0; if (audio.tele) for (const v of audio.tele.scope) m = Math.max(m, Math.abs(v)); const old = peak; peak = Math.max(m, peak * 0.92); if (peak < 0.01) peak = 0; if (audio.playing || mv || peak !== old) { drawTop(); if (!dirty && !rolling && !browsing && !mixing && !writing && !cutting) drawMix(); }
+    let m = 0; if (audio.tele) for (const v of audio.tele.scope) m = Math.max(m, Math.abs(v)); const old = peak; peak = Math.max(m, peak * 0.92); if (peak < 0.01) peak = 0; if (audio.playing || mv || peak !== old) { drawTop(); if (!dirty && !rolling && !browsing && !mixing && !writing && !cutting && !arr.on && !outing) drawMix(); }
     if (mixing) { let b = mv; for (const i of [0, 1, 2]) { const g = audio.down[i]; audio.down[i] = 1; let v = g < down[i] ? g : 1 - (1 - down[i]) * 0.94; if (v > 0.997) v = 1; if (v !== down[i]) { down[i] = v; b = true; } } for (const i of [0, 1]) { let v = Math.max(audio.out[i], outs[i] * 0.95); audio.out[i] = 0; if (v < 0.001) v = 0; if (v !== outs[i]) { outs[i] = v; b = true; } } if (b && !dirty) drawDesk(); }
   }
-  if (dirty) { dirty = false; if (rolling) drawRoll(); else if (browsing) drawBrowse(); else if (mixing) drawDesk(); else if (writing) drawGen(); else if (cutting) drawCut(); else { drawSeq(); drawTrack(); drawMix(); drawStep(); drawProject(); } drawTop(); }
+  if (dirty) { dirty = false; if (rolling) drawRoll(); else if (browsing) drawBrowse(); else if (mixing) drawDesk(); else if (writing) drawGen(); else if (cutting) drawCut(); else if (arr.on) arr.draw(); else if (outing) exporter.draw(); else { drawSeq(); drawTrack(); drawMix(); drawStep(); drawProject(); } drawTop(); }
 }
-$("keys").textContent = pad(" F1 Help  Space Play  Enter Step  T Tie  Shift+Arrows Select  Alt+Arrows Note  L Lock  P Roll  B Sounds  V LFO, Env  X Mixer  G Generate  C Sample  [ ] Pattern", 160);
+$("keys").textContent = pad(" F1 Help  Space Play  Enter Step  Shift Select  Alt Note  L Lock  P Roll  B Sounds  V LFO  X Mixer  G Generate  C Sample  A Song  O Export  [ ] Pattern", 160);
 buildSeq(); buildRoll(); fit(); addEventListener("resize", fit); $("bpm").value = P.bpm;
 let look = 0; try { look = Math.max(0, THEMES.findIndex((t) => t[0] === localStorage.getItem("breaker.theme"))); } catch {}
-theme(look); say(greeting); frame(); window.breaker = { audio, H, samples };
+theme(look); say(greeting); frame(); window.breaker = { audio, H, samples, out: exporter };

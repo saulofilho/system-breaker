@@ -5,7 +5,7 @@ const wasm = new WebAssembly.Module(readFileSync(u("docs/wasm/breaker.wasm"))), 
 export function core(P) {
   const x = new WebAssembly.Instance(wasm, {}).exports, run = (l) => l.forEach(([f, ...z]) => x["sb_" + f](...z)); x._initialize?.(); x.sb_init(48000); run([["tempo", P.bpm], ...bridge.masterCmds(P)]);
   P.tracks.forEach((t, k) => { const s = S.get(t.sample); run([...bridge.trackCmds(t, k), ...bridge.stripCmds(t, k), ["mix", k, t.level, t.pan, 0, 0], bridge.arpCmd(t, k)]); if (s) { new Float32Array(x.memory.buffer, x.sb_sample_begin(k), s.data.length).set(s.data); x.sb_sample_end(k, s.data.length, s.rate); } });
-  P.pats.forEach((q, i) => q && run(bridge.patCmds(P, i))); run(bridge.songCmds(P)); return x;
+  P.pats.forEach((q, i) => q && run(bridge.patCmds(P, i))); run([...bridge.rowCmds(P), ...bridge.laneCmds(P), ...bridge.autoCmds(P)]); return x;
 }
 /** -> { top, rms (dB), peaks of the 16 tracks, limiter (gain) } of `steps` steps of pattern i. */
 export function measure(P, i, steps) {

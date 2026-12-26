@@ -21,6 +21,7 @@ void Studio::init(float sampleRate) {
 void Studio::setEngine(int k, int e) {
     if (k < 0 || k >= kTracks || e < 0 || e >= kEngines) return;
     for (Voice& v : voices_) if (v.on && v.track == k) release(v);
+    for (Auto& a : autos_) if (a.kind == kAutoParam && a.track == k) a.held = false;
     tracks_[k].engine = e;
     for (int i = 0; i < kParams; ++i) setParam(k, i, kInfo[e][i].def);
 }
@@ -29,6 +30,10 @@ void Studio::setParam(int k, int i, float x) {
     const ParamInfo& p = kInfo[tracks_[k].engine][i];
     if (p.max <= p.min) return;
     x = clampf(x, p.min, p.max);
+    if (Auto* a = driver(kAutoParam, k, i)) a->base = x; else rawParam(k, i, x);
+}
+void Studio::rawParam(int k, int i, float x) {
+    const ParamInfo& p = kInfo[tracks_[k].engine][i];
     tracks_[k].p[i] = x;
     tracks_[k].bar[i] = p.log ? log2of(x / p.min) / log2of(p.max / p.min) : (x - p.min) / (p.max - p.min);
 }
@@ -48,11 +53,17 @@ void Studio::setEnv(int k, int i, float attack, float decay, int target, float a
 }
 void Studio::setStrip(int k, int i, float x) {
     if (k < 0 || k >= kTracks || i < 0 || i >= strip::count || !(x == x)) return;
-    strips_[k].to[i] = clampf(x, kStripInfo[i].min, kStripInfo[i].max); strips_[k].moving = true;
+    x = clampf(x, kStripInfo[i].min, kStripInfo[i].max);
+    if (Auto* a = driver(kAutoStrip, k, i)) a->base = x; else rawStrip(k, i, x);
 }
+void Studio::rawStrip(int k, int i, float x) { strips_[k].to[i] = x; strips_[k].moving = true; }
 void Studio::setMaster(int i, float x) {
     if (i < 0 || i >= master::count || !(x == x)) return;
-    mp_[i] = clampf(x, kMasterInfo[i].min, kMasterInfo[i].max);
+    x = clampf(x, kMasterInfo[i].min, kMasterInfo[i].max);
+    if (Auto* a = driver(kAutoMaster, 0, i)) a->base = x; else rawMaster(i, x);
+}
+void Studio::rawMaster(int i, float x) {
+    mp_[i] = x;
     if (i <= master::elevel) setEcho();
     else if (i <= master::rlevel) room_.set(mp_[master::decay], mp_[master::pre], mp_[master::rtone], mp_[master::rlevel]);
     else if (i >= master::glue) master_.set(mp_[master::glue], mp_[master::tape], mp_[master::wobble], mp_[master::gain]);
@@ -62,7 +73,9 @@ void Studio::setTrim(int k, float g) { if (k >= 0 && k < kTracks && g == g) trac
 void Studio::setMix(int k, float level, float pan, bool mute, bool solo) {
     if (k < 0 || k >= kTracks) return;
     Track& t = tracks_[k];
-    t.level = clampf(level, 0.f, 1.f); t.pan = clampf(pan, 0.f, 1.f); t.mute = mute; t.solo = solo;
+    level = clampf(level, 0.f, 1.f); pan = clampf(pan, 0.f, 1.f); t.mute = mute; t.solo = solo;
+    if (Auto* a = driver(kAutoLevel, k, 0)) a->base = level; else t.level = level;
+    if (Auto* a = driver(kAutoPan, k, 0)) a->base = pan; else t.pan = pan;
 }
 void Studio::setStep(int p, int k, int s, const Step& x) {
     if (p < 0 || p >= kPatterns || k < 0 || k >= kTracks || s < 0 || s >= kMaxSteps) return;
@@ -92,6 +105,7 @@ void Studio::clearPattern(int p) {
 }
 void Studio::setPattern(int p) {
     if (p < 0 || p >= kPatterns) return;
+    if (song_) releaseAutos();
     song_ = false; if (shownRow_ >= 0) shownRow_ = -1;     // choosing a pattern leaves the song
     if (playing_) nextPattern_ = p; else { pattern_ = shown_ = p; nextPattern_ = -1; }
 }
@@ -108,19 +122,139 @@ void Studio::setTempo(float bpm) {
     setEcho();
 }
 void Studio::play() {
-    song_ = false; shownRow_ = -1;
+    releaseAutos(); song_ = false; songAt_ = 0; shownRow_ = -1;
     clock_ = next_ = start_ = 0; clock0_ = pos0_ = 0; queued_ = 0; playing_ = true;
     if (nextPattern_ >= 0) { pattern_ = nextPattern_; nextPattern_ = -1; }
     for (Track& t : tracks_) { t.heldCount = 0; t.lfo[0].phase = t.lfo[1].phase = 0; }
 }
 void Studio::setSong(int n) { rowCount_ = n < 0 ? 0 : (n > kRows ? kRows : n); if (!rowCount_) song_ = false; else if (row_ >= rowCount_) row_ = rowCount_ - 1; }
-void Studio::setSongRow(int i, int p, int bars) { if (i >= 0 && i < kRows && p >= 0 && p < kPatterns) { rows_[i].pattern = uint8_t(p); rows_[i].bars = uint8_t(bars < 1 ? 1 : (bars > 64 ? 64 : bars)); } }
+void Studio::setSongRow(int i, int p, int bars, uint32_t mute, bool fill) { if (i >= 0 && i < kRows && p >= 0 && p < kPatterns) { rows_[i].mute = mute; rows_[i].fill = fill; rows_[i].pattern = uint8_t(p); rows_[i].bars = uint8_t(bars < 1 ? 1 : (bars > 64 ? 64 : bars)); } }
 void Studio::playSong(int from) {
     if (!rowCount_) return;
     nextPattern_ = -1; play();
     row_ = from < 0 || from >= rowCount_ ? 0 : from; pattern_ = shown_ = rows_[row_].pattern; rowStart_ = 0; shownRow_ = row_; song_ = true;
+    for (int i = 0; i < row_; ++i) songAt_ += double(int(rows_[i].bars) * kBar);
+    for (Clip& c : clips_) c.on = c.done = false;
+    autoAt_ = -1; laneFade_ = 1.f; for (Auto& a : autos_) a.at = 0;
 }
+
+// ---------- automation ----------
+Auto* Studio::driver(int kind, int k, int i) { for (int j = 0; j < autoCount_; ++j) { Auto& a = autos_[j]; if (a.held && a.kind == kind && (kind == kAutoMaster || a.track == k) && a.index == i) return &a; } return nullptr; }
+float Studio::knobNow(const Auto& a) const {
+    const Track& t = tracks_[a.track];
+    return a.kind == kAutoParam ? t.p[a.index] : a.kind == kAutoStrip ? strips_[a.track].to[a.index] : a.kind == kAutoLevel ? t.level : a.kind == kAutoPan ? t.pan : mp_[a.index];
+}
+void Studio::knobTo(const Auto& a, float v) {
+    if (a.kind == kAutoParam) rawParam(a.track, a.index, v); else if (a.kind == kAutoStrip) rawStrip(a.track, a.index, v);
+    else if (a.kind == kAutoLevel) tracks_[a.track].level = v; else if (a.kind == kAutoPan) tracks_[a.track].pan = v; else rawMaster(a.index, v);
+}
+void Studio::applyAutos() {
+    const float here = float(songAt_ + pos0_ + (double(clock_) - clock0_) / stepLen_);
+    for (int j = 0; j < autoCount_; ++j) {
+        Auto& a = autos_[j]; if (!a.n) continue;
+        if (!a.held) { a.base = knobNow(a); a.held = true; }
+        while (a.at + 1 < a.n && a.pos[a.at + 1] <= here) ++a.at;
+        float x = a.val[a.at];
+        if (here > a.pos[a.at] && a.at + 1 < a.n) x += (a.val[a.at + 1] - x) * (here - a.pos[a.at]) / (a.pos[a.at + 1] - a.pos[a.at]);
+        if (a.kind == kAutoLevel || a.kind == kAutoPan) { knobTo(a, x); continue; }
+        const ParamInfo& q = a.kind == kAutoParam ? kInfo[tracks_[a.track].engine][a.index] : a.kind == kAutoStrip ? kStripInfo[a.index] : kMasterInfo[a.index];
+        if (q.max <= q.min) continue;
+        const float v = q.log ? q.min * pow2(x * log2of(q.max / q.min)) : q.min + x * (q.max - q.min);
+        if (v != knobNow(a)) knobTo(a, clampf(v, q.min, q.max));
+    }
+}
+void Studio::releaseAutos() { for (Auto& a : autos_) if (a.held) { a.held = false; knobTo(a, a.base); } }
+void Studio::setAuto(int i, int kind, int k, int index) {
+    if (i < 0 || i >= kAutos) return;
+    releaseAutos(); Auto& a = autos_[i]; a = Auto{};
+    if (kind < 0 || kind > kAutoMaster || k < 0 || k >= kTracks || index < 0 || index >= (kind == kAutoParam ? kParams : kind == kAutoStrip ? int(strip::count) : kind == kAutoMaster ? int(master::count) : 1)) return;
+    a.kind = kind; a.track = k; a.index = index;
+}
+void Studio::addPoint(int i, float pos, float v) {
+    if (i < 0 || i >= kAutos || !(pos == pos) || !(v == v)) return;
+    Auto& a = autos_[i]; if (a.n >= kPoints || (a.n && pos <= a.pos[a.n - 1])) return;
+    a.pos[a.n] = pos; a.val[a.n++] = clampf(v, 0.f, 1.f);
+}
+void Studio::setAutos(int n) { releaseAutos(); autoCount_ = n < 0 ? 0 : (n > kAutos ? kAutos : n); autoAt_ = -1; for (Auto& a : autos_) a.at = 0; }
+
+// ---------- audio lanes ----------
+void Studio::setClip(int i, int lane, int source, double pos, int from, int len, float gain, float fin, float fout) {
+    if (i < 0 || i >= kClips) return;
+    Clip& c = clips_[i]; c = Clip{};
+    if (lane < 0 || lane >= kLanes || source < 0 || source >= kSources || !(pos == pos) || !(gain == gain) || !(fin == fin) || !(fout == fout)) return;
+    c.lane = lane; c.source = source; c.pos = pos; c.from = from < 0 ? 0 : from; c.len = len < 0 ? 0 : len; c.gain = clampf(gain, 0.f, 16.f); c.fin = clampf(fin, 0.f, 60.f); c.fout = clampf(fout, 0.f, 60.f);
+}
+void Studio::setClips(int n) { clipCount_ = n < 0 ? 0 : (n > kClips ? kClips : n); }
+void Studio::setLane(int i, float level, float pan, bool mute, bool solo, float echo, float room) {
+    if (i < 0 || i >= kLanes || !(level == level) || !(pan == pan) || !(echo == echo) || !(room == room)) return;
+    Lane& a = lanes_[i]; a.level = clampf(level, 0.f, 1.f); a.pan = clampf(pan, 0.f, 1.f); a.mute = mute; a.solo = solo; a.echo = clampf(echo, 0.f, 1.f); a.room = clampf(room, 0.f, 1.f);
+}
+void Studio::lanes(float* l, float* r, int n, bool solo, bool& echo, bool& room) {
+    const float step = song_ ? 0.f : 1.f / (.005f * sr_), fade = laneFade_;  // a stop in the middle of a clip does not click
+    laneFade_ = laneFade_ > step * float(n) ? laneFade_ - step * float(n) : 0.f;
+    for (int j = 0; j < kLanes; ++j) {
+        Lane& a = lanes_[j]; bool any = false;
+        const float g = !a.mute && (!solo || a.solo) ? a.level * a.level * 1.4142f : 0.f, gl = g * sin1(.25f + a.pan * .25f), gr = g * sin1(a.pan * .25f);
+        for (int q = 0; q < clipCount_; ++q) {
+            Clip& c = clips_[q]; if (c.lane != j || c.done) continue;
+            const Source& s = sources_[c.source];
+            if (!c.on) {
+                if (!song_ || !playing_) continue;
+                const int64_t due = sampleOf(c.pos - songAt_);
+                if (due >= clock_ + n) continue;
+                c.on = true; c.at = clock_ - due; c.ran = c.at > 0 || c.from > 0 ? 0 : 64;
+            }
+            const double inc = double(s.rate / sr_); const int left = s.len - c.from, len = c.len < left ? c.len : left;
+            if (len < 1 || !s.data) { c.on = false; c.done = true; continue; }
+            if (!any) { any = true; for (int i = 0; i < n; ++i) laneBus_[0][i] = laneBus_[1][i] = 0.f; }
+            const float total = float(double(len) / inc), up = c.fin * sr_, down = c.fout * sr_;
+            const double over = double(left - len) / inc; const float extra = down > 0.f ? 0.f : (over < 64.0 ? float(int(over)) : 64.f);  // a cut in the middle of a sound fades past its end, so two halves add up to the whole
+            for (int i = 0; i < n; ++i, ++c.at) {
+                if (c.at < 0) continue;
+                const double x = double(c.at) * inc; if (float(c.at) >= total + extra || x >= double(left)) { c.on = false; c.done = true; break; }
+                float e = c.gain * (fade - step * float(i) > 0.f ? fade - step * float(i) : 0.f);
+                if (up > 0.f && float(c.at) < up) e *= float(c.at) / up;
+                if (down > 0.f && total - float(c.at) < down) e *= (total - float(c.at)) / down;
+                if (extra > 0.f && float(c.at) >= total) e *= 1.f - (float(c.at) - total + 1.f) * (1.f / 64.f) > 0.f ? 1.f - (float(c.at) - total + 1.f) * (1.f / 64.f) : 0.f;
+                if (c.ran < 64) e *= float(++c.ran) * (1.f / 64.f);
+                const int k = c.from + int(x); const float f = float(x - double(int(x)));
+                for (int side = 0; side < (s.stereo ? 2 : 1); ++side) {
+                    const float* d = s.data + side * s.cap; float y = d[k];
+                    if (f != 0.f) {
+                        const float a0 = k > 0 ? d[k - 1] : 0.f, b = d[k], c0 = k + 1 < s.len ? d[k + 1] : 0.f, e0 = k + 2 < s.len ? d[k + 2] : 0.f;
+                        const float c1 = .5f * (c0 - a0), c2 = a0 - 2.5f * b + 2.f * c0 - .5f * e0, c3 = .5f * (e0 - a0) + 1.5f * (b - c0);
+                        y = ((c3 * f + c2) * f + c1) * f + b;
+                    }
+                    laneBus_[side][i] += y * e; if (!s.stereo) laneBus_[1][i] += y * e;
+                }
+            }
+        }
+        if (!any) { a.live = false; continue; }
+        if (!a.live) { a.live = true; a.gl = gl; a.gr = gr; }
+        const bool e = a.echo > 0.f, m = a.room > 0.f; echo = echo || e; room = room || m;
+        for (int i = 0; i < n; ++i) {
+            a.gl += (gl - a.gl) * smooth_; a.gr += (gr - a.gr) * smooth_;
+            const float x = laneBus_[0][i] * a.gl, y = laneBus_[1][i] * a.gr; l[i] += x; r[i] += y;
+            if (taps_) { tap_[kTracks + j][0][off_ + i] = x * .56f; tap_[kTracks + j][1][off_ + i] = y * .56f; }
+            if (e) el_[i] += (x + y) * a.echo * a.echo * .7071f;
+            if (m) { rl_[i] += x * a.room * a.room; rr_[i] += y * a.room * a.room; }
+            const float p = absf(x) > absf(y) ? absf(x) : absf(y); if (p > a.peak) a.peak = p;
+        }
+    }
+    if (!song_ && laneFade_ <= 0.f) for (Clip& c : clips_) if (c.on) { c.on = false; c.done = true; }
+}
+float* Studio::sourceBegin(int i, int len, bool stereo) {
+    if (i < 0 || i >= kSources) return nullptr;
+    for (Clip& c : clips_) if (c.source == i) { c.on = false; }
+    Source& s = sources_[i]; s = Source{};
+    if (len < 1 || len > kSourceMax) return nullptr;
+    int at = 0; float* d = room(stereo ? len * 2 : len, at);
+    if (d) { s.data = d; s.at = at; s.cap = len; s.stereo = stereo; }
+    return d;
+}
+void Studio::sourceEnd(int i, int len, float rate) { if (i >= 0 && i < kSources) { Source& s = sources_[i]; s.len = len < 0 ? 0 : (len > s.cap ? s.cap : len); s.rate = clampf(rate, 4000.f, 192000.f); } }
 void Studio::stop() {
+    releaseAutos();
     song_ = false; shownRow_ = -1;
     playing_ = false; lastStep_ = -1; queued_ = 0;
     if (nextPattern_ >= 0) { pattern_ = shown_ = nextPattern_; nextPattern_ = -1; }
@@ -132,6 +266,7 @@ int Studio::activeVoices() const { int n = 0; for (const Voice& v : voices_) n +
 void Studio::trigger(int k, float vel, float note) {
     if (k < 0 || k >= kTracks || !(vel == vel) || !(note == note)) return;
     const uint8_t n = uint8_t(clampf(note, 0.f, 127.f) + .5f);
+    if (!song_) releaseAutos();
     hit(k, clampf(vel, 0.f, 1.f), &n, 1, 0, nullptr);
 }
 // A new attack, one note or a chord. Poly engines let up to 4 voices ring; the others cut their last hit.
@@ -191,7 +326,7 @@ void Studio::plan(int64_t n) {
         if (row_ + 1 >= rowCount_) { Event e; e.track = -2; e.pos = double(n); push(e); return; }
         nextPattern_ = rows_[++row_].pattern; rowStart_ = n;
     }
-    const bool fill = fill_ || (song_ && n - rowStart_ >= int64_t(rows_[row_].bars - 1) * kBar);
+    const bool fill = fill_ || (song_ && rows_[row_].fill && n - rowStart_ >= int64_t(rows_[row_].bars - 1) * kBar);
     if (nextPattern_ >= 0 && (n - start_) % kBar == 0) { pattern_ = nextPattern_; nextPattern_ = -1; start_ = n; }
     Event g; g.pos = double(n); g.step = int(n - start_); g.pattern = pattern_; g.count = song_ ? row_ : -1; push(g);
     for (int k = 0; k < kTracks; ++k) {
@@ -205,6 +340,7 @@ void Studio::plan(int64_t n) {
         else if (s.cond == 2) go = go && !fill;
         else if (s.cond > 2) go = go && pass % ((s.cond - 1) / 8) == (s.cond - 1) % 8;
         if (go && s.chance < 100) go = luck(uint32_t(k), uint32_t(n)) * 100.f < float(s.chance);
+        if (song_ && (rows_[row_].mute >> k & 1u)) go = false;
         if (!go) { t.heldCount = 0; continue; }
         Event e; e.track = k; e.count = s.count; e.vel = s.vel; e.locks = s.locks;
         for (int i = 0; i < kNotes; ++i) e.note[i] = s.note[i];
@@ -244,6 +380,7 @@ void Studio::fire(const Event& e) {
     if (e.track == -2) { playing_ = song_ = false; lastStep_ = -1; queued_ = 0; shownRow_ = -2; return; }  // what sounds may ring out
     if (e.track < 0) { shownRow_ = e.count; lastStep_ = e.step; shown_ = e.pattern; ++fired_; return; }
     Track& t = tracks_[e.track];
+    if (logs_) for (int i = 0; i < e.count && logged_ < kLog; ++i) { float* o = log_[logged_++]; o[0] = float(songAt_ + e.pos); o[1] = float(e.track); o[2] = float(e.note[i]); o[3] = e.vel; o[4] = e.hold; o[5] = e.tie ? 1.f : 0.f; }
     const int hold = e.hold > 0.f ? int(double(e.hold) * stepLen_) + 2 : 0;
     Voice* mine[kNotes] = {}; bool any = false;
     if (e.tie) for (Voice& v : voices_) if (v.on && v.fadeStep == 0.f && v.track == e.track && v.engine == t.engine && v.hit == t.hit) { mine[v.index] = &v; any = true; }
@@ -263,11 +400,17 @@ float* Studio::sampleBegin(int k, int len) {
     Track& t = tracks_[k];
     t.sampleLen = t.sampleCap = t.slices = 0; t.sample = nullptr;
     if (len < 1 || len > kSampleMax) return nullptr;
-    for (int at = 0; at + len <= kPool;) {
-        const Track* hit = nullptr;
-        for (const Track& o : tracks_) if (o.sampleCap && at < o.sampleAt + o.sampleCap && o.sampleAt < at + len) { hit = &o; break; }
-        if (!hit) { t.sampleAt = at; t.sampleCap = len; return t.sample = gPool + at; }
-        at = hit->sampleAt + hit->sampleCap;
+    int at = 0; float* d = room(len, at);
+    if (d) { t.sampleAt = at; t.sampleCap = len; t.sample = d; }
+    return d;
+}
+float* Studio::room(int len, int& at) const {
+    for (at = 0; at + len <= kPool;) {
+        int next = -1;
+        for (const Track& o : tracks_) if (o.sampleCap && at < o.sampleAt + o.sampleCap && o.sampleAt < at + len) next = o.sampleAt + o.sampleCap;
+        for (const Source& o : sources_) { const int c = o.stereo ? o.cap * 2 : o.cap; if (c && at < o.at + c && o.at < at + len) next = o.at + c; }
+        if (next < 0) return gPool + at;
+        at = next;
     }
     return nullptr;
 }
@@ -480,6 +623,8 @@ float Studio::duckDown() const { return pow2(-2.5f / (mp_[master::release] * sr_
 void Studio::segment(float* l, float* r, int n) {
     bool used[kTracks] = {}, solo = false;
     for (const Track& t : tracks_) solo = solo || t.solo;
+    for (const Lane& a : lanes_) solo = solo || a.solo;
+    if (taps_) for (auto& t : tap_) for (auto& side : t) for (int i = 0; i < n; ++i) side[off_ + i] = 0.f;
     for (Voice& v : voices_) {
         if (!v.on) continue;
         if (!used[v.track]) { used[v.track] = true; for (int i = 0; i < n; ++i) bus_[v.track][i] = 0.f; }
@@ -520,14 +665,22 @@ void Studio::segment(float* l, float* r, int n) {
             t.gl += (gl - t.gl) * smooth_; t.gr += (gr - t.gr) * smooth_;
             const float z = u ? 1.f - (was[0] + d[0] * float(i)) * duckBuf_[i] : 1.f, x = a[i] * t.gl * z, y = b[i] * t.gr * z;
             l[i] += x; r[i] += y;
+            if (taps_) { tap_[k][0][off_ + i] = x * .56f; tap_[k][1][off_ + i] = y * .56f; }
             if (e) { const float q = was[1] + d[1] * float(i); el_[i] += (x + y) * q * q * .7071f; }
             if (m) { const float q = was[2] + d[2] * float(i); rl_[i] += x * q * q; rr_[i] += y * q * q; }
             const float p = absf(x) > absf(y) ? absf(x) : absf(y);
             if (p > t.peak) t.peak = p;
         }
     }
-    echo_.run(el_, l, r, n, echo);
-    room_.run(rl_, rr_, l, r, n, room);
+    lanes(l, r, n, solo, echo, room);
+    if (taps_) {                                              // the same sound, with the delay and the reverb also kept apart
+        for (int j = 0; j < 2; ++j) {
+            for (int i = 0; i < n; ++i) wet_[0][i] = wet_[1][i] = 0.f;
+            if (j == 0) echo_.run(el_, wet_[0], wet_[1], n, echo); else room_.run(rl_, rr_, wet_[0], wet_[1], n, room);
+            for (int i = 0; i < n; ++i) { l[i] += wet_[0][i]; r[i] += wet_[1][i]; for (int c = 0; c < 2; ++c) tap_[kTracks + kLanes + j][c][off_ + i] = wet_[c][i] * .56f; }
+        }
+        for (int i = 0; i < n; ++i) { dry_[0][off_ + i] = l[i] * .56f; dry_[1][off_ + i] = r[i] * .56f; }
+    } else { echo_.run(el_, l, r, n, echo); room_.run(rl_, rr_, l, r, n, room); }
     master_.run(l, r, n);
 }
 
@@ -536,6 +689,10 @@ void Studio::process(float* l, float* r, int n) {
     int done = 0;
     while (done < n) {
         int run = n - done;
+        if (song_ && autoCount_) {                            // drawn knobs move every 64 samples, counted from the start
+            if (clock_ % 64 == 0 && clock_ != autoAt_) { autoAt_ = clock_; applyAutos(); }
+            if (const int g = 64 - int(clock_ % 64); g < run) run = g;
+        }
         if (playing_) {
             const int64_t look = next_ == 0 ? 0 : sampleOf(double(next_) - .5);
             if (clock_ >= look) { plan(next_++); continue; }
@@ -551,7 +708,7 @@ void Studio::process(float* l, float* r, int n) {
                 if (due - clock_ < run) run = int(due - clock_);
             }
         }
-        segment(l + done, r + done, run);
+        off_ = done; segment(l + done, r + done, run);
         done += run;
         if (playing_) clock_ += run;
     }

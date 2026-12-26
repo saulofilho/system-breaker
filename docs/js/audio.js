@@ -1,5 +1,5 @@
 // Between the project and the core. One core plays in the AudioWorklet; a second, silent one draws single hits.
-import { WHEN, ARP } from "./project.js";
+import { WHEN, ARP } from "./project.js"; import { knobOf, pointsOf, clipsOf } from "./song.js";
 const cond = (w) => { const i = WHEN.indexOf(w ?? "always"); if (i < 3) return Math.max(0, i); const [a, b] = w.split(":"); return +b * 8 + +a; };
 const here = (p) => new URL(p, import.meta.url);
 export class Audio {
@@ -14,7 +14,7 @@ export class Audio {
     })().catch((e) => { this.starting = null; throw e; });
     await this.starting; if (this.ctx.state !== "running") await this.ctx.resume();
   }
-  receive(m) { if (m.full !== undefined) return this.onfull?.(m.full); this.tele = m; m.out.forEach((p, i) => (this.out[i] = Math.max(this.out[i], p))); m.down.forEach((d, i) => (this.down[i] = Math.min(this.down[i], d))); this.queue.push(...m.steps); m.peaks.forEach((p, k) => (this.peaks[k] = Math.max(this.peaks[k], p))); this.load += (m.load - this.load) * 0.1; }
+  receive(m) { if (m.full !== undefined) return this.onfull?.(m.full); this.tele = m; if (m.steps.length) { this.begun = true; this.songAt ??= m.steps[0][1]; } m.out.forEach((p, i) => (this.out[i] = Math.max(this.out[i], p))); m.down.forEach((d, i) => (this.down[i] = Math.min(this.down[i], d))); this.queue.push(...m.steps); m.peaks.forEach((p, k) => (this.peaks[k] = Math.max(this.peaks[k], p))); this.load += (m.load - this.load) * 0.1; }
   send(...cmds) { this.node?.port.postMessage(cmds); }
   /** A sample travels in pieces, so a long one never holds up the sound. s: { data, rate, marks } or null. */
   sample(k, s) {
@@ -22,11 +22,28 @@ export class Audio {
     for (let at = 0; at < n; at += 65536) { const data = s.data.slice(at, at + 65536); p.postMessage({ chunk: { k, at, data } }, [data.buffer]); }
     p.postMessage({ end: { k, n, rate: s?.rate ?? 48000 } }); this.send(...this.sliceCmds(k, s?.marks));
   }
+  /** The same for the audio lanes: up to 32 sounds, mono or stereo. */
+  source(i, s) {
+    const p = this.node?.port, n = s?.data.length ?? 0; if (!p) return; p.postMessage({ begin: { source: true, k: i, n, stereo: !!s?.right } });
+    [s?.data, s?.right].forEach((d, side) => { for (let at = 0; d && at < n; at += 65536) { const data = d.slice(at, at + 65536); p.postMessage({ chunk: { source: true, k: i, at: at + side * n, data } }, [data.buffer]); } });
+    p.postMessage({ end: { source: true, k: i, n, rate: s?.rate ?? 48000 } });
+  }
   sliceCmds(k, marks) { return marks?.length ? [...[0, ...marks].map((m, i) => ["slice", k, i, m]), ["slices", k, marks.length + 1]] : [["slices", k, 0]]; }
-  play() { this.queue = []; this.playing = true; this.send(["seed", (Math.random() * 2 ** 32) >>> 0], ["play"]); }
+  play() { this.queue = []; this.playing = true; this.begun = false; this.send(["seed", (Math.random() * 2 ** 32) >>> 0], ["play"]); }
   /** Plays the song from one of its rows to the end, once. */
-  playSong(from = 0) { this.queue = []; this.playing = true; if (this.tele) this.tele.row = from; this.send(["seed", (Math.random() * 2 ** 32) >>> 0], ["song_play", from]); }
-  songCmds(P) { return [["song", P.song.length], ...P.song.map((r, i) => ["song_row", i, r.pat, r.bars])]; }
+  playSong(from = 0) { this.queue = []; this.playing = true; this.begun = false; this.songAt = null; if (this.tele) this.tele.row = from; this.send(["seed", this.seedOf()], ["song_play", from]); }
+  /** True once the song has ended and its last step has been heard. */
+  get over() { return this.playing && this.begun && this.tele?.row === -2 && !this.queue.length; }
+  /** The song came to its end by itself: what still sounds rings out. */
+  ended() { this.playing = false; this.queue = []; }
+  rowCmds(P) { return [["song", P.song.length], ...P.song.map((r, i) => ["song_row", i, r.pat, r.bars, (r.mute ?? []).reduce((m, k) => m | (1 << k), 0) >>> 0, 0])]; }
+  laneCmds(P) { return P.lanes.map((l, i) => ["lane", i, l.level, l.pan, +l.mute, +l.solo, l.echo, l.room]); }
+  /** Knobs drawn along the song. One the engine does not have now waits, unheard. */
+  autoCmds(P) { const out = [["autos", 0]]; let n = 0; for (const key of P.autos) { const q = knobOf(key, P.tracks, this.engines, this.fx), pts = pointsOf(P.song, key); if (!q?.p || !pts.length) continue; out.push(["auto", n, q.kind, q.k, q.index], ...pts.map(([s, v]) => ["point", n, s, v])); n++; } return [...out, ["autos", n]]; }
+  /** where(id) -> {slot, rate} of a clip's sound in the core, or null while it is not there. */
+  clipCmds(P, where) { const l = clipsOf(P.song).flatMap((c) => { const w = where(c.id); return w ? [["clip", c.lane, w.slot, c.pos, Math.round(c.from * w.rate), Math.round(c.len * w.rate), 10 ** (c.gain / 20), c.fin, c.fout]] : []; }); return [["clips", 0], ...l.map(([f, ...a], i) => [f, i, ...a]), ["clips", l.length]]; }
+  /** The song's luck is always the same, so the export is what was heard. */
+  seedOf() { return 1; }
   stop() { this.playing = false; this.queue = []; this.send(["stop"]); }
   /** [step, time, pattern, row of the song or -1] of the steps whose sound has reached the speakers. */
   due() { const o = [], t = this.ctx.currentTime - (this.ctx.outputLatency || 0); while (this.queue.length && this.queue[0][1] <= t) o.push(this.queue.shift()); return o; }
