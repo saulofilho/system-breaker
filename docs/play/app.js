@@ -1,6 +1,6 @@
 // The studio's screen: 160 x 45 text cells. Cellframe draws the frames and controls; the layers here draw what moves.
 import { History, load, defaults, restore, saveProject, saveSample, keepOld, emptyPattern, isEmpty, TRACKS, PATTERNS, MAX_STEPS, NOTES, LOCKS, WHEN, ARP, SCALES, VERSION, still, targetsOf } from "../js/project.js";
-import { demo, factory } from "../js/demo.js"; import { arrange } from "./arrange.js"; import { exporting } from "./out.js"; import { openFile } from "../js/files.js"; import { clipsOf, LANE_SECONDS } from "../js/song.js";
+import { demo, factory } from "../js/demo.js"; import { arrange } from "./arrange.js"; import { exporting } from "./out.js"; import { playing as playLive } from "./live.js"; import { wires } from "./midi.js"; import { noteCells } from "../js/perform.js"; import { knobTitle } from "./arrange.js"; import { knobOf } from "../js/song.js"; import { openFile } from "../js/files.js"; import { clipsOf, LANE_SECONDS } from "../js/song.js";
 import { Audio } from "../js/audio.js"; import { presets, CATEGORIES } from "../js/presets.js"; import { STYLES, AMOUNTS, generateInto, mutateInto, otherSlot, songInto, kept, partOf } from "../js/generate.js";
 import { raw, region, isPlain, keyOf, hits, parts, outline, slicesToSteps, MAX_SECONDS, SLICES, PITCH, STRETCH, FITS } from "../js/sample.js"; import { features, kindOf, pickKit, KINDS } from "../js/kit.js";
 const $ = (id) => document.getElementById(id), app = $("app"), CF = () => window.Cellframe;
@@ -48,7 +48,7 @@ function changed(path) {
   const [root, k, what, x, y] = path; dirty = true;
   if (root === "bpm") { audio.send(["tempo", P.bpm]); $("bpm").value = P.bpm; if (P.tracks.some((t) => t.cut?.fit)) for (let j = 0; j < TRACKS; j++) setSample(j); }
   else if (root === "master") audio.send(...(k === undefined ? audio.masterCmds(P) : [["master", fx.master.findIndex((p) => p.id === k), P.master[k]]]));
-  else if (root === "song") { audio.send(...audio.rowCmds(P), ...audio.autoCmds(P)); setLanes(); } else if (root === "autos") audio.send(...audio.autoCmds(P)); else if (root === "lanes") audio.send(...audio.laneCmds(P)); else if (root === "gen" || root === "name" || what === "keep") {}
+  else if (root === "song") { audio.send(...audio.rowCmds(P), ...audio.autoCmds(P)); setLanes(); } else if (root === "autos") audio.send(...audio.autoCmds(P)); else if (root === "lanes") audio.send(...audio.laneCmds(P)); else if (root === "live" || root === "gen" || root === "name" || what === "keep") {}
   else if (root === "pats") {
     if (what === undefined || !P.pats[k]) audio.send(...audio.patCmds(P, k)); else if (what === "len") audio.send(["length", k, x, P.pats[k].len[x]]);
     else audio.send(...audio.stepCmds(engOf(P.tracks[x]), k, x, y, P.pats[k].steps[x][y]));
@@ -69,7 +69,7 @@ function everything() {
   sent.fill(null); held.fill(null);
   audio.send(["tempo", P.bpm], ["pattern", pat], ...audio.masterCmds(P), ...audio.rowCmds(P), ...audio.laneCmds(P)); P.pats.forEach((q, i) => q && audio.send(...audio.patCmds(P, i)));
   for (let k = 0; k < TRACKS; k++) { audio.send(...audio.trackCmds(P.tracks[k], k), ...audio.stripCmds(P.tracks[k], k), mixCmd(k), audio.arpCmd(P.tracks[k], k)); setSample(k); }
-  audio.send(...audio.autoCmds(P)); slots.fill(null); setLanes(true);
+  audio.send(...audio.autoCmds(P)); slots.fill(null); setLanes(true); audio.send(...live.cmds()); mio.setLog();
 }
 const sound = () => audio.start(everything).then(() => true, (e) => { console.error(e); say("The sound could not start: " + e.message); return false; });
 
@@ -99,7 +99,7 @@ function drawSeq() {
   title("seq", "PATTERN " + two(pat + 1), `steps ${b + 1} to ${b + PAGE}, longest track ${most}`);
   let h = " ".repeat(13); for (let i = 0; i < PAGE; i += 4) h += pad(beat(b + i), 13); if (beats[0].textContent !== h) beats[0].textContent = h;
   P.tracks.forEach((t, k) => {
-    const f = "f" + t.fam, off = quiet(t), sel = cur[0] === k, n = nowOn(k), r = q.steps[k], len = q.len[k]; put(names[k], `${two(k + 1)} ${pad(t.name, 8)}${t.solo ? "s" : t.mute ? "m" : " "} `, sel ? "sel" : off ? "off" : f);
+    const f = "f" + t.fam, off = quiet(t) || live.rests(k), sel = cur[0] === k, n = nowOn(k), r = q.steps[k], len = q.len[k]; put(names[k], `${two(k + 1)} ${pad(t.name, 8)}${t.solo ? "s" : t.mute ? "m" : " "} `, sel ? "sel" : off ? "off" : f);
     for (let i = 0; i < PAGE; i++) { const s = b + i, c = s < len && r[s]; put(cells[k][i], glyph(r, s, len), (c ? f + " on" : "q") + (off ? " off" : "") + (n === s ? " now" : "") + (a && k >= a.k0 && k <= a.k1 && s >= a.s0 && s <= a.s1 ? " pick" : "") + (sel && cur[1] === s ? " cur" : "")); }
   });
 }
@@ -274,9 +274,9 @@ function nextEngine(d) { const t = T(), e = engines[(engines.indexOf(engOf(t)) +
 const flip = (k, w) => { const t = P.tracks[k]; edit(`${t.name} ${w} ${t[w] ? "off" : "on"}`, [[["tracks", k, w], !t[w]]]); say(`${t.name}: ${w} ${t[w] ? "on" : "off"}.`); };
 const undo = () => { const l = H.undo(); say(l ? "Undone: " + l : "Nothing to undo."); dirty = true; }, redo = () => { const l = H.redo(); say(l ? "Done again: " + l : "Nothing to redo."); dirty = true; };
 let busy = false;
-async function toggle() { if (busy) return; busy = true; try { if (audio.playing) { audio.stop(); now = null; } else if (await sound()) { audio.send(["pattern", pat]); audio.play(); } CF().set($("b-play"), audio.playing ? "Stop" : "Play"); } finally { busy = false; dirty = true; } }
-function whole(label, p) { edit(label, [["name", "bpm", "root", "scale", "master", "gen", "song", "lanes", "autos"].map((x) => [[x], p[x]]), p.tracks.flatMap((t, k) => Object.entries(t).map(([w, v]) => [["tracks", k, w], v])), p.pats.map((q, i) => [["pats", i], q])].flat()); }
-function room(name) { app.classList.toggle("room", !!name); app.classList.toggle("rolling", name === "roll"); app.classList.toggle("browsing", name === "sounds"); app.classList.toggle("mixing", name === "desk"); app.classList.toggle("writing", name === "gen"); writing = name === "gen"; app.classList.toggle("cutting", name === "cut"); cutting = name === "cut"; app.classList.toggle("arranging", name === "song"); arr.on = name === "song"; app.classList.toggle("exporting", name === "out"); outing = name === "out"; rolling = name === "roll"; browsing = name === "sounds"; mixing = name === "desk"; title("roll", { sounds: "SOUNDS", desk: "MIXER", gen: "GENERATE", cut: "SAMPLE", song: "SONG", out: "EXPORT" }[name] ?? "PIANO ROLL"); if (name) CF().refresh(); $({ roll: "l-roll", sounds: "l-brow", desk: "l-desk", gen: "l-gen", cut: "l-cut", song: "l-song", out: "l-out" }[name] ?? "l-seq").focus({ preventScroll: true }); dirty = true; }
+async function toggle(same) { if (busy) return; busy = true; try { if (audio.playing) { const end = audio.place(); audio.stop(); now = null; halted(end); } else if (await sound()) { audio.send(["pattern", pat]); audio.play(same === true ? audio.seedOf() : undefined); } CF().set($("b-play"), audio.playing ? "Stop" : "Play"); } finally { busy = false; dirty = true; } }
+function whole(label, p) { edit(label, [["name", "bpm", "root", "scale", "master", "gen", "song", "lanes", "autos", "live"].map((x) => [[x], p[x]]), p.tracks.flatMap((t, k) => Object.entries(t).map(([w, v]) => [["tracks", k, w], v])), p.pats.map((q, i) => [["pats", i], q])].flat()); }
+function room(name) { app.classList.toggle("room", !!name); app.classList.toggle("rolling", name === "roll"); app.classList.toggle("browsing", name === "sounds"); app.classList.toggle("mixing", name === "desk"); app.classList.toggle("writing", name === "gen"); writing = name === "gen"; app.classList.toggle("cutting", name === "cut"); cutting = name === "cut"; app.classList.toggle("arranging", name === "song"); arr.on = name === "song"; app.classList.toggle("exporting", name === "out"); outing = name === "out"; app.classList.toggle("performing", name === "live"); live.on = name === "live"; app.classList.toggle("wiring", name === "midi"); mio.on = name === "midi"; if (typing && name && name !== "roll") setTyping(false); rolling = name === "roll"; browsing = name === "sounds"; mixing = name === "desk"; title("roll", { sounds: "SOUNDS", desk: "MIXER", gen: "GENERATE", cut: "SAMPLE", song: "SONG", out: "EXPORT", live: "LIVE", midi: "MIDI" }[name] ?? "PIANO ROLL"); if (name) CF().refresh(); $({ roll: "l-roll", sounds: "l-brow", desk: "l-desk", gen: "l-gen", cut: "l-cut", song: "l-song", out: "l-out", live: "l-live", midi: "l-midi" }[name] ?? "l-seq").focus({ preventScroll: true }); dirty = true; }
 function roll(on) { if (on) { anchor = null; pitch = at()?.n[0] ?? noteOf(cur[0]); low = pitch - 13; room("roll"); say("Piano roll. Escape goes back."); } else { room(null); tellStep(); } }
 
 // ---------- the mixer room ----------
@@ -436,6 +436,37 @@ async function record(to = null) {
 let outing = false; const seen = { get P() { return P; }, fx, engines, samples, audio, edit, say, sp, fill, pad, two, clamp, rows, db, show: fxShow, fromBar, toBar, room, undo, quiet, go, draw: () => (dirty = true), pat: () => pat, cur: () => cur[0], now: () => (audio.playing ? now : null), gesture: () => gesture, playing: () => audio.playing, recording: () => !!rec };
 const arr = arrange({ ...seen, P, anySolo: () => P.tracks.some((t) => t.solo) || P.lanes.some((t) => t.solo), play: (i) => (audio.playing ? toggle() : playSong(i)), out: () => openOut(true), pattern: (i) => { room(null); pattern(i); }, load: () => $("file").click(), record: (to) => record(to), stopRecord: () => record() });
 const exporter = exporting({ ...seen, P, pickProject: () => $("project").click(), job: () => ({ engines, mod, fx, wasm: bytes, sources: new Map([...new Set(clipsOf(P.song).map((c) => c.id))].filter((id) => samples.has(id)).map((id) => [id, samples.get(id)])) }), everyDish });
+const live = playLive({ ...seen, P, level: (k) => level[k], toggle, sound, pattern, setPat: (p) => { pat = p; hitDirty = dirty = true; } });
+/** A knob moved by a controller: an edit like any other, and part of a performance. */
+function moveKnob(k, v) { const q = knobOf(k, P.tracks, engines, fx); if (!q?.p || !q.path) return; const plain1 = q.kind === 2 || q.kind === 3, old = q.path.reduce((o, w) => o[w], P), to = plain1 ? v : fromBar(q.p, v), n = knobTitle(k, P, engines, fx); edit(n, [[q.path, to]], "cc" + k); live.wrote(k, v, plain1 ? old : clamp(toBar(q.p, old))); say(`${n}: ${q.kind === 2 ? db(v).toFixed(1) + " dB" : q.kind === 3 ? Math.round((v - 0.5) * 100) : fxShow(q.p, to)}`); dirty = true; }
+const mio = wires({ ...seen, P, live, toggle, pattern, moveKnob, noteName, noteOn, noteOff, armed: () => armed, arm, restart: async () => { await toggle(); await toggle(); }, showTempo: (b) => b && ($("bpm").value = b.toFixed(1)), ownTempo: () => { audio.send(["tempo", P.bpm]); $("bpm").value = P.bpm; } });
+audio.onmoves = (m) => live.took(m); audio.onnotes = (m) => mio.play(m); audio.ontick = () => { mio.tick(); settle(); };
+function halted(end) { live.stopped(end); mio.stopped(); settle(true); }
+function openLive(on = !live.on) { if (on) { room("live"); live.open(); } else { room(null); if (live.count()) say(`${live.count()} tracks still rest. Q goes back to Live, where M lets them play.`); else tellStep(); } }
+function openMidi(on = !mio.on) { if (on) { room("midi"); mio.open(); } else { room(null); tellStep(); } }
+
+// ---------- notes played by hand, on a keyboard or on the computer's keys ----------
+let typing = false, armed = false, octave = 3, force = 0.8, take = 0, chord = 0; const downs = new Map(), waiting = [], codes = new Map(), PIANO = ["KeyA", "KeyW", "KeyS", "KeyE", "KeyD", "KeyF", "KeyT", "KeyG", "KeyY", "KeyH", "KeyU", "KeyJ", "KeyK", "KeyO", "KeyL", "KeyP", "Semicolon"];
+function arm(on) { armed = on; take++; say(on ? (audio.playing ? "Recording the notes you play into this pattern." : "Recording notes. Stopped, each one is written at the cursor. While it plays, where you play it.") : "Notes are no longer recorded."); bar(); dirty = true; }
+async function noteOn(k, note, vel, ms = performance.now(), exact = false) {
+  if (note < 0 || note > 127) return; const id = k * 128 + note, d = { gone: false }; downs.set(id, d); if (!audio.node && !(await sound())) return; if (d.gone) return; audio.send(["note_on", k, vel, note]); if (!armed) return;
+  if (audio.playing) { const w = audio.spot(ms); if (w && audio.tele?.row < 0) Object.assign(d, { k, note, vel, exact, from: w.step, pat: w.pat, place: audio.place(ms), ms }); return; }
+  const len = Q().len[k], s = cur[1] % len; if (!chord) take++; edit(`${P.tracks[k].name} ${noteName(note)}`, [...(P.pats[pat] ? [] : [[["pats", pat], emptyPattern()]]), ...noteCells(chord ? row(k) : row(k).with(s, null), len, { from: s, to: s, note, vel, mono: !engOf(P.tracks[k]).poly }).map(([i, c]) => [["pats", pat, "steps", k, i], c])], "take" + take); chord++; d.entry = true; if (cur[0] !== k) go(k, s); hitDirty = dirty = true;
+}
+function noteOff(k, note, ms = performance.now()) {
+  const id = k * 128 + note, d = downs.get(id); downs.delete(id); audio.send(["note_off", k, note]); if (!d) return; d.gone = true; if (d.entry) { if (--chord <= 0) { chord = 0; go(cur[0], (cur[1] + 1) % Q().len[cur[0]]); } return; }
+  if (d.from !== undefined) { d.to = d.from + Math.max(0, ms - d.ms) / 1000 / audio.step; const s = Math.round(d.from), long = Math.max(1, Math.round(d.to - d.from)); d.ready = d.place + s - d.from + long - 0.4; waiting.push(d); }
+}
+/** A recorded note is written once its steps have gone by, so it is not heard twice. */
+function settle(all) { if (!waiting.length) return; const p = audio.place(performance.now()); for (let i = 0; i < waiting.length; ) { const d = waiting[i]; if (!all && p !== null && p < d.ready) { i++; continue; } waiting.splice(i, 1); const q = P.pats[d.pat]; edit(`${P.tracks[d.k].name} ${noteName(d.note)} played`, [...(q ? [] : [[["pats", d.pat], emptyPattern()]]), ...noteCells(q?.steps[d.k] ?? [], q?.len[d.k] ?? 32, { ...d, mono: !engOf(P.tracks[d.k]).poly }).map(([s, c]) => [["pats", d.pat, "steps", d.k, s], c])], "take" + take); hitDirty = dirty = true; } }
+const lift = () => { for (const [k, n] of codes.values()) noteOff(k, n); codes.clear(); };
+function setTyping(on) { typing = on; lift(); if (!on && armed) arm(false); say(on ? `The keys play ${T().name}. Escape gives them back.` : "The keys are commands again."); bar(); dirty = true; }
+/** True when the key was a note, or something the piano needs. */
+function typed1(e, key) {
+  const n = PIANO.indexOf(e.code); if (n >= 0) { if (!e.repeat && !codes.has(e.code)) { const note = 12 * (octave + 1) + n; codes.set(e.code, [cur[0], note]); noteOn(cur[0], note, force, e.timeStamp || undefined, mio.cfg().exact); if (!armed) say(`${T().name}: ${noteName(note)}`); } return true; }
+  if (key === "z" || key === "x") { octave = Math.min(8, Math.max(0, octave + (key === "x" ? 1 : -1))); say(`Octave ${octave}`); } else if (key === "c" || key === "v") { force = Math.min(1, Math.max(0.1, Math.round((force + (key === "v" ? 0.1 : -0.1)) * 10) / 10)); say(`Velocity ${Math.round(force * 100)} %`); } else if (key === "enter") { if (!e.repeat) arm(!armed); } else if (key === "escape" || key === "n") setTyping(false); else return /^[a-z]$/.test(key); bar(); return true;
+}
+const bar = () => { $("keys").textContent = pad(typing ? ` THE KEYS PLAY ${T().name}   A to ; White keys   W to P Black keys   Z X Octave ${octave}   C V Velocity ${Math.round(force * 100)}   Enter ${armed ? "STOP RECORDING" : "Record"}   Space Play   Esc Commands` : " F1 Help  Space Play  Enter Step  L Lock  P Roll  B Sounds  V LFO  X Mixer  G Generate  C Sample  A Song  O Export  Q Live  N Notes  I MIDI" + (armed ? "  * REC" : ""), 160); };
 function openSong(on = !arr.on) { if (on) { room("song"); arr.open(); } else { if (rec) record(); room(null); tellStep(); } }
 function openOut(on = !outing) { if (on) { room("out"); say("Choose what to write. Escape goes back."); } else { room(null); tellStep(); } }
 /** What every track plays, once every edited sample has been cooked. */
@@ -509,9 +540,11 @@ document.addEventListener("keydown", (e) => {
   const t = e.target, key = e.key.toLowerCase(), field = t.matches("input");
   if (field) { if (key === "enter") t.blur(); return; }
   if ((e.metaKey || e.ctrlKey) && (key === "z" || key === "y")) { e.preventDefault(); return key === "y" || e.shiftKey ? redo() : undo(); }
+  if (typing && !e.metaKey && !e.ctrlKey && !e.altKey && typed1(e, key)) return e.preventDefault();
   const cmd = e.metaKey || e.ctrlKey; if ((!cmd && t.matches("button") && (key === "enter" || key === " "))) return;
   const ar = { arrowup: [0, 1], arrowdown: [0, -1], arrowleft: [-1, 0], arrowright: [1, 0] }[key], [k, s] = cur, end = Math.max(...Q().len);
-  if (cmd && (browsing || mixing || writing || cutting || arr.on || outing)) return;
+  if (cmd && (browsing || mixing || writing || cutting || arr.on || outing || live.on || mio.on)) return;
+  if (live.on || mio.on) { if (e.altKey) return; if ((live.on ? live : mio).key(e, key, ar)) return e.preventDefault(); if (key === "escape") live.on ? openLive(false) : openMidi(false); else return; return e.preventDefault(); }
   if (arr.on) { if (rec && !["r", " ", "escape"].includes(key)) return e.preventDefault(); if (rec && key === " ") { record(); return e.preventDefault(); } if (e.altKey && !ar) return; if (arr.key(e, key, ar)) return e.preventDefault(); if (key === "escape" || key === "a") { openSong(false); e.preventDefault(); } return; }
   if (outing) { if (e.altKey) return; if (exporter.key(e, key, ar)) return e.preventDefault(); if (key === "escape" || key === "o") openOut(false); else if (key === " ") toggle(); else if (key === "u") undo(); else if (key === "a") openSong(true); else return; return e.preventDefault(); }
   if (cmd) {
@@ -563,16 +596,16 @@ document.addEventListener("keydown", (e) => {
   else if (key === "delete" || key === "backspace") wipe();
   else if (key === " ") toggle(); else if (key === "enter") { gesture++; setStep(!at()); }
   else if (key === "f") { audio.send(["fill", 1]); say("Fill: steps marked fill play while F is held."); }
-  else if (key === "t") tie(); else if (key === "l") setLock(!lock); else if (key === "p") roll(!rolling); else if (key === "b") browse(true); else if (key === "x") openDesk(); else if (key === "g") openGen(true); else if (key === "c") openCut(true); else if (key === "a") openSong(true); else if (key === "o") openOut(true); else if (key === "v") turnView(); else if (key === "d") duplicate();
+  else if (key === "t") tie(); else if (key === "l") setLock(!lock); else if (key === "p") roll(!rolling); else if (key === "b") browse(true); else if (key === "x") openDesk(); else if (key === "g") openGen(true); else if (key === "c") openCut(true); else if (key === "a") openSong(true); else if (key === "o") openOut(true); else if (key === "q") openLive(true); else if (key === "i") openMidi(true); else if (key === "n") setTyping(true); else if (key === "v") turnView(); else if (key === "d") duplicate();
   else if (key === "m") flip(k, "mute"); else if (key === "s") flip(k, "solo"); else if (key === "e") nextEngine(e.shiftKey ? -1 : 1);
   else if (key === "h") hear(k, at()?.n[0] ?? noteOf(k)); else if (key === "u") undo(); else if (key === "r") redo(); else if (key === "w") $("file").click(); else return;
   e.preventDefault();
 });
-addEventListener("keyup", (e) => { if (e.key.toLowerCase() === "f") audio.send(["fill", 0]); }); addEventListener("blur", () => audio.send(["fill", 0]));
+addEventListener("keyup", (e) => { if (["f", "z"].includes(e.key.toLowerCase())) audio.send(["fill", 0]); const c = codes.get(e.code); if (c) { codes.delete(e.code); noteOff(...c, e.timeStamp || undefined); } }); addEventListener("blur", () => { audio.send(["fill", 0]); lift(); });
 const pt = (id, e) => { const b = $(id).getBoundingClientRect(), a = app.getBoundingClientRect(); return [((e.clientX - b.left) * 160) / a.width, ((e.clientY - b.top) * 45) / a.height]; };
-function drag(id, down, move) {
+function drag(id, down, move, up) {
   const el = $(id); let on = false; el.addEventListener("pointerdown", (e) => { if (e.button) return; gesture++; on = down(...pt(id, e), e) !== false; if (on) el.setPointerCapture(e.pointerId); });
-  el.addEventListener("pointermove", (e) => on && move?.(...pt(id, e))); for (const n of ["pointerup", "pointercancel"]) el.addEventListener(n, () => (on = false));
+  el.addEventListener("pointermove", (e) => on && move?.(...pt(id, e))); for (const n of ["pointerup", "pointercancel"]) el.addEventListener(n, () => { if (on) up?.(); on = false; });
 }
 const seqAt = (x, y) => { const k = TRACKS - Math.floor(y), u = x - 13; if (k < 0 || k >= TRACKS) return null; if (u < 0) return [k, -1]; const b = Math.min(7, Math.floor(u / 13)); return [k, base() + b * 4 + Math.min(3, Math.floor((u - b * 13) / 3))]; };
 let paint = false;
@@ -617,6 +650,7 @@ drag("l-cut", (x, y) => {
 $("l-cut").addEventListener("dblclick", (e) => { if (!orig() || listing) return; const [x, y] = pt("l-cut", e); if (y >= 1 && y < 12) return mark(); const F = CROWS[Math.floor(y) - 13]; if (F && x < RX && (F.bar || x < CL)) { F.def?.(); sayCut(); } });
 $("l-cut").addEventListener("wheel", (e) => { if (!orig() || listing) return; e.preventDefault(); const w = vw[1] - vw[0]; if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { const a = clamp(vw[0] + (e.deltaX / 400) * w, 0, span() - w); vw = [a, a + w]; dirty = true; } else zoom(2 ** (e.deltaY / 200), vw[0] + (pt("l-cut", e)[0] / CW) * w); }, { passive: false });
 drag("l-song", (x, y) => { if (rec) { record(); return false; } return arr.down(x, y); }, (x, y) => arr.move(x, y)); $("l-song").addEventListener("dblclick", (e) => arr.double(...pt("l-song", e))); drag("l-out", (x, y) => exporter.down(x, y));
+drag("l-live", (x, y) => live.down(x, y), (x, y) => live.move(x, y), () => live.up()); $("l-live").addEventListener("dblclick", (e) => live.double(...pt("l-live", e))); drag("l-midi", (x, y) => mio.down(x, y));
 let md = null; const setLevel = (y) => { edit(`${P.tracks[md[0]].name} level`, [[["tracks", md[0], "level"], clamp(1 - (y - 0.5) / (MH - 1))]], "drag" + gesture); say(`${P.tracks[md[0]].name} level: ${db(P.tracks[md[0]].level).toFixed(1)} dB`); };
 drag("l-mix", (x, y) => { const k = Math.floor(x / 4), r = Math.floor(y); if (r === MH + 5) { openDesk(true); return false; } if (k < 0 || k >= TRACKS) return false; go(k); md = [k, r, x, P.tracks[k].pan]; if (r < MH) return setLevel(y); if (r === MH + 3) return flip(k, "mute"), false; if (r === MH + 4) return flip(k, "solo"), false; if (r !== MH + 2) return false; },
   (x, y) => { if (md[1] < MH) return setLevel(y); const v = clamp(md[3] + (x - md[2]) / 12); edit(`${P.tracks[md[0]].name} pan`, [[["tracks", md[0], "pan"], Math.abs(v - 0.5) < 0.02 ? 0.5 : v]], "drag" + gesture); say(`${P.tracks[md[0]].name} pan: ${Math.round((P.tracks[md[0]].pan - 0.5) * 100)}`); });
@@ -629,7 +663,7 @@ for (const id of ["l-par", "l-mix", "l-step"]) for (const n of ["focus", "blur"]
 const click = (id, f) => $(id).addEventListener("click", f);
 click("b-play", toggle); click("b-undo", undo); click("b-redo", redo); click("b-wav", () => $("file").click()); click("b-theme", () => theme((theme.i + 1) % THEMES.length));
 click("b-clear", () => { edits(`clear pattern ${pat + 1}`, Q().steps.flatMap((r, k) => r.flatMap((c, s) => (c ? [[sp1(k, s), null]] : [])))); say(`Pattern ${pat + 1} is empty. U brings its steps back.`); });
-click("b-dup", duplicate); click("b-gen", () => openGen(true)); click("b-cut", () => openCut(true)); click("b-song", () => openSong(true)); click("b-out", () => openOut(true)); $("project").addEventListener("change", () => { openProject($("project").files[0]); $("project").value = ""; }); $("folder").addEventListener("change", () => { openFolder([...$("folder").files]); $("folder").value = ""; }); click("b-roll", () => roll(!rolling)); click("b-brow", () => browse(true)); click("b-lock", () => setLock(!lock));
+click("b-dup", duplicate); click("b-gen", () => openGen(true)); click("b-cut", () => openCut(true)); click("b-song", () => openSong(true)); click("b-out", () => openOut(true)); click("b-live", () => openLive(true)); click("b-midi", () => openMidi(true)); $("project").addEventListener("change", () => { openProject($("project").files[0]); $("project").value = ""; }); $("folder").addEventListener("change", () => { openFolder([...$("folder").files]); $("folder").value = ""; }); click("b-roll", () => roll(!rolling)); click("b-brow", () => browse(true)); click("b-lock", () => setLock(!lock));
 click("b-demo", () => { whole("load the demo", demo(engines, mod, fx)); say("The demo is back. U returns to your work."); });
 $("file").addEventListener("change", () => { arr.on ? laneFile($("file").files[0], ...arr.target()) : wav($("file").files[0], cur[0]); $("file").value = ""; });
 $("bpm").addEventListener("change", () => { const v = parseFloat($("bpm").value.replace(",", ".")); if (v >= 40 && v <= 240) edit(`tempo ${v}`, [[["bpm"], v]]); else say("Tempo goes from 40 to 240."); $("bpm").value = P.bpm; });
@@ -639,14 +673,15 @@ addEventListener("drop", (e) => { e.preventDefault(); document.body.classList.re
 function frame() {
   requestAnimationFrame(frame);                                            // first, so an error in a drawing never freezes the screen
   if (audio.ctx) {
-    if (audio.playing) { for (const [step, , p, row] of audio.due()) if (step >= 0) { now = { step, pat: p, row }; dirty = true; } if (audio.over) { audio.ended(); now = null; CF().set($("b-play"), "Play"); say("The song has ended."); dirty = true; } }
+    if (audio.playing) { for (const [step, , p, row] of audio.due()) if (step >= 0) { now = { step, pat: p, row }; dirty = true; } if (audio.over) { audio.ended(); mio.stopped(); now = null; CF().set($("b-play"), "Play"); say("The song has ended."); dirty = true; } }
     let mv = false; for (let k = 0; k < TRACKS; k++) { const p = Math.min(1, Math.sqrt(audio.peaks[k])); audio.peaks[k] = 0; let v = p > level[k] ? p : level[k] * 0.92; if (v < 0.01) v = 0; if (v !== level[k]) { level[k] = v; mv = true; } }
-    let m = 0; if (audio.tele) for (const v of audio.tele.scope) m = Math.max(m, Math.abs(v)); const old = peak; peak = Math.max(m, peak * 0.92); if (peak < 0.01) peak = 0; if (audio.playing || mv || peak !== old) { drawTop(); if (!dirty && !rolling && !browsing && !mixing && !writing && !cutting && !arr.on && !outing) drawMix(); }
+    let m = 0; if (audio.tele) for (const v of audio.tele.scope) m = Math.max(m, Math.abs(v)); const old = peak; peak = Math.max(m, peak * 0.92); if (peak < 0.01) peak = 0; if (audio.playing || mv || peak !== old) { drawTop(); if (!dirty && !rolling && !browsing && !mixing && !writing && !cutting && !arr.on && !outing && !live.on && !mio.on) drawMix(); }
+    if (live.on && (mv || audio.playing)) dirty = true;
     if (mixing) { let b = mv; for (const i of [0, 1, 2]) { const g = audio.down[i]; audio.down[i] = 1; let v = g < down[i] ? g : 1 - (1 - down[i]) * 0.94; if (v > 0.997) v = 1; if (v !== down[i]) { down[i] = v; b = true; } } for (const i of [0, 1]) { let v = Math.max(audio.out[i], outs[i] * 0.95); audio.out[i] = 0; if (v < 0.001) v = 0; if (v !== outs[i]) { outs[i] = v; b = true; } } if (b && !dirty) drawDesk(); }
   }
-  if (dirty) { dirty = false; if (rolling) drawRoll(); else if (browsing) drawBrowse(); else if (mixing) drawDesk(); else if (writing) drawGen(); else if (cutting) drawCut(); else if (arr.on) arr.draw(); else if (outing) exporter.draw(); else { drawSeq(); drawTrack(); drawMix(); drawStep(); drawProject(); } drawTop(); }
+  if (dirty) { dirty = false; if (rolling) drawRoll(); else if (browsing) drawBrowse(); else if (mixing) drawDesk(); else if (writing) drawGen(); else if (cutting) drawCut(); else if (arr.on) arr.draw(); else if (outing) exporter.draw(); else if (live.on) live.draw(); else if (mio.on) mio.draw(); else { drawSeq(); drawTrack(); drawMix(); drawStep(); drawProject(); } drawTop(); }
 }
-$("keys").textContent = pad(" F1 Help  Space Play  Enter Step  Shift Select  Alt Note  L Lock  P Roll  B Sounds  V LFO  X Mixer  G Generate  C Sample  A Song  O Export  [ ] Pattern", 160);
+bar();
 buildSeq(); buildRoll(); fit(); addEventListener("resize", fit); $("bpm").value = P.bpm;
 let look = 0; try { look = Math.max(0, THEMES.findIndex((t) => t[0] === localStorage.getItem("breaker.theme"))); } catch {}
-theme(look); say(greeting); frame(); window.breaker = { audio, H, samples, out: exporter };
+theme(look); say(greeting); frame(); window.breaker = { audio, H, samples, out: exporter, midi: mio };

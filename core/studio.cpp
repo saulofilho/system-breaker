@@ -2,6 +2,7 @@
 #include "osc.h"
 namespace sb {
 namespace {
+constexpr int kKey = 1 << 30;  // held for as long as a key is down
 float gPool[kPool];
 }  // namespace
 
@@ -15,7 +16,7 @@ void Studio::init(float sampleRate) {
     for (Voice& v : voices_) v = Voice{};
     for (int p = 0; p < kPatterns; ++p) clearPattern(p);
     age_ = 0; fired_ = 0; queued_ = 0; pattern_ = shown_ = 0; nextPattern_ = -1;
-    playing_ = fill_ = song_ = false; shownRow_ = -1; rowCount_ = 0; lastStep_ = -1; seed_ = 1;
+    playing_ = fill_ = song_ = false; shownRow_ = -1; rowCount_ = 0; lastStep_ = -1; seed_ = 1; nextScene_ = -1; restWait_ = moved_ = 0; rests_ = 0;
     setTempo(128.f);
 }
 void Studio::setEngine(int k, int e) {
@@ -66,6 +67,7 @@ void Studio::rawMaster(int i, float x) {
     mp_[i] = x;
     if (i <= master::elevel) setEcho();
     else if (i <= master::rlevel) room_.set(mp_[master::decay], mp_[master::pre], mp_[master::rtone], mp_[master::rlevel]);
+    else if (i >= master::sweep) master_.setSweep(mp_[master::sweep], mp_[master::edge]);
     else if (i >= master::glue) master_.set(mp_[master::glue], mp_[master::tape], mp_[master::wobble], mp_[master::gain]);
 }
 void Studio::setEcho() { echo_.set(kEchoSteps[int(mp_[master::time] + .5f)] * float(stepLen_), mp_[master::again], mp_[master::etone], mp_[master::elevel]); }
@@ -107,7 +109,7 @@ void Studio::setPattern(int p) {
     if (p < 0 || p >= kPatterns) return;
     if (song_) releaseAutos();
     song_ = false; if (shownRow_ >= 0) shownRow_ = -1;     // choosing a pattern leaves the song
-    if (playing_) nextPattern_ = p; else { pattern_ = shown_ = p; nextPattern_ = -1; }
+    nextScene_ = -1; if (playing_) nextPattern_ = p; else { pattern_ = shown_ = p; nextPattern_ = -1; }
 }
 void Studio::setArp(int k, int mode, float every, int octaves) {
     if (k < 0 || k >= kTracks || !(every == every)) return;
@@ -125,14 +127,16 @@ void Studio::play() {
     releaseAutos(); song_ = false; songAt_ = 0; shownRow_ = -1;
     clock_ = next_ = start_ = 0; clock0_ = pos0_ = 0; queued_ = 0; playing_ = true;
     if (nextPattern_ >= 0) { pattern_ = nextPattern_; nextPattern_ = -1; }
+    nextScene_ = -1; if (restWait_) { rests_ = nextRests_; restWait_ = 0; } moved_ = 0;
     for (Track& t : tracks_) { t.heldCount = 0; t.lfo[0].phase = t.lfo[1].phase = 0; }
 }
 void Studio::setSong(int n) { rowCount_ = n < 0 ? 0 : (n > kRows ? kRows : n); if (!rowCount_) song_ = false; else if (row_ >= rowCount_) row_ = rowCount_ - 1; }
-void Studio::setSongRow(int i, int p, int bars, uint32_t mute, bool fill) { if (i >= 0 && i < kRows && p >= 0 && p < kPatterns) { rows_[i].mute = mute; rows_[i].fill = fill; rows_[i].pattern = uint8_t(p); rows_[i].bars = uint8_t(bars < 1 ? 1 : (bars > 64 ? 64 : bars)); } }
+void Studio::setSongRow(int i, int p, int bars, uint32_t mute, bool fill, bool on) { if (i >= 0 && i < kRows && p >= 0 && p < kPatterns) { rows_[i].on = on; rows_[i].mute = mute; rows_[i].fill = fill; rows_[i].pattern = uint8_t(p); rows_[i].bars = uint8_t(bars < 1 ? 1 : (bars > 64 ? 64 : bars)); } }
 void Studio::playSong(int from) {
     if (!rowCount_) return;
     nextPattern_ = -1; play();
     row_ = from < 0 || from >= rowCount_ ? 0 : from; pattern_ = shown_ = rows_[row_].pattern; rowStart_ = 0; shownRow_ = row_; song_ = true;
+    for (int i = row_; i > 0 && rows_[i].on && rows_[i].pattern == rows_[i - 1].pattern; --i) start_ -= int64_t(rows_[i - 1].bars) * kBar;  // where the pattern would be by now
     for (int i = 0; i < row_; ++i) songAt_ += double(int(rows_[i].bars) * kBar);
     for (Clip& c : clips_) c.on = c.done = false;
     autoAt_ = -1; laneFade_ = 1.f; for (Auto& a : autos_) a.at = 0;
@@ -151,7 +155,7 @@ void Studio::knobTo(const Auto& a, float v) {
 void Studio::applyAutos() {
     const float here = float(songAt_ + pos0_ + (double(clock_) - clock0_) / stepLen_);
     for (int j = 0; j < autoCount_; ++j) {
-        Auto& a = autos_[j]; if (!a.n) continue;
+        Auto& a = autos_[j]; if (!a.n || a.kind >= kAutoRest) continue;
         if (!a.held) { a.base = knobNow(a); a.held = true; }
         while (a.at + 1 < a.n && a.pos[a.at + 1] <= here) ++a.at;
         float x = a.val[a.at];
@@ -167,7 +171,7 @@ void Studio::releaseAutos() { for (Auto& a : autos_) if (a.held) { a.held = fals
 void Studio::setAuto(int i, int kind, int k, int index) {
     if (i < 0 || i >= kAutos) return;
     releaseAutos(); Auto& a = autos_[i]; a = Auto{};
-    if (kind < 0 || kind > kAutoMaster || k < 0 || k >= kTracks || index < 0 || index >= (kind == kAutoParam ? kParams : kind == kAutoStrip ? int(strip::count) : kind == kAutoMaster ? int(master::count) : 1)) return;
+    if (kind < 0 || kind > kAutoFill || k < 0 || k >= kTracks || index < 0 || index >= (kind == kAutoParam ? kParams : kind == kAutoStrip ? int(strip::count) : kind == kAutoMaster ? int(master::count) : 1)) return;
     a.kind = kind; a.track = k; a.index = index;
 }
 void Studio::addPoint(int i, float pos, float v) {
@@ -175,7 +179,12 @@ void Studio::addPoint(int i, float pos, float v) {
     Auto& a = autos_[i]; if (a.n >= kPoints || (a.n && pos <= a.pos[a.n - 1])) return;
     a.pos[a.n] = pos; a.val[a.n++] = clampf(v, 0.f, 1.f);
 }
-void Studio::setAutos(int n) { releaseAutos(); autoCount_ = n < 0 ? 0 : (n > kAutos ? kAutos : n); autoAt_ = -1; for (Auto& a : autos_) a.at = 0; }
+bool Studio::gate(int kind, int k, int64_t n) const {
+    const float here = float(songAt_ + double(n)) + 1e-3f;
+    for (int j = 0; j < autoCount_; ++j) { const Auto& a = autos_[j]; if (a.kind != kind || a.track != k || !a.n) continue; int i = 0; while (i + 1 < a.n && a.pos[i + 1] <= here) ++i; return a.val[i] >= .5f; }
+    return false;
+}
+void Studio::setAutos(int n) { releaseAutos(); autoCount_ = n < 0 ? 0 : (n > kAutos ? kAutos : n); drawn_ = false; for (int i = 0; i < autoCount_; ++i) drawn_ = drawn_ || autos_[i].kind < kAutoRest; autoAt_ = -1; for (Auto& a : autos_) a.at = 0; }
 
 // ---------- audio lanes ----------
 void Studio::setClip(int i, int lane, int source, double pos, int from, int len, float gain, float fin, float fout) {
@@ -258,6 +267,8 @@ void Studio::stop() {
     song_ = false; shownRow_ = -1;
     playing_ = false; lastStep_ = -1; queued_ = 0;
     if (nextPattern_ >= 0) { pattern_ = shown_ = nextPattern_; nextPattern_ = -1; }
+    if (restWait_) { rests_ = nextRests_; restWait_ = 0; }
+    if (nextScene_ >= 0) { pattern_ = shown_ = nextScene_; rests_ = sceneRests_; nextScene_ = -1; }
     for (Voice& v : voices_) if (v.on) release(v);
 }
 void Studio::release(Voice& v) { if (v.fadeStep == 0.f) v.fadeStep = 1.f / (.002f * sr_); }
@@ -269,6 +280,22 @@ void Studio::trigger(int k, float vel, float note) {
     if (!song_) releaseAutos();
     hit(k, clampf(vel, 0.f, 1.f), &n, 1, 0, nullptr);
 }
+void Studio::noteOn(int k, float vel, float note) {
+    if (k < 0 || k >= kTracks || !(vel == vel) || !(note == note)) return;
+    const uint8_t n = uint8_t(clampf(note, 0.f, 127.f) + .5f); Track& t = tracks_[k]; const uint32_t last = t.hit;
+    const bool drum = t.engine == kKick || t.engine == kSnare || t.engine == kHat || t.engine == kClap || t.engine == kPerc;
+    if (!song_) releaseAutos();
+    hit(k, clampf(vel, 0.f, 1.f), &n, 1, drum ? 0 : kKey, nullptr);
+    t.hit = last;                                     // a tie in the pattern never takes hold of a note that is played by hand
+}
+void Studio::noteOff(int k, float note) { for (Voice& v : voices_) if (v.on && v.track == k && v.hold > kKey / 2 && v.note0 == note) v.hold = 0; }
+void Studio::setBend(int k, float x) { if (k >= 0 && k < kTracks && x == x) tracks_[k].bend = clampf(x, -24.f, 24.f); }
+void Studio::setScene(int p, uint32_t rests, int bars) {
+    if (p < 0 || p >= kPatterns) return;
+    setPattern(p); restWait_ = 0; if (!playing_) { rests_ = rests; return; }
+    nextPattern_ = -1; nextScene_ = p; sceneRests_ = rests; sceneBars_ = bars < 1 ? 1 : (bars > 16 ? 16 : bars);
+}
+void Studio::setRests(uint32_t mask, bool now) { if (nextScene_ >= 0) sceneRests_ = mask; if (!playing_) { rests_ = mask; restWait_ = 0; } else { nextRests_ = mask; restWait_ = now ? 1 : 2; } }
 // A new attack, one note or a chord. Poly engines let up to 4 voices ring; the others cut their last hit.
 void Studio::hit(int k, float vel, const uint8_t* note, int count, int hold, const Locks* locks) {
     Track& t = tracks_[k];
@@ -324,10 +351,20 @@ void Studio::push(const Event& e) {
 void Studio::plan(int64_t n) {
     if (song_ && n - rowStart_ >= int64_t(rows_[row_].bars) * kBar) {
         if (row_ + 1 >= rowCount_) { Event e; e.track = -2; e.pos = double(n); push(e); return; }
-        nextPattern_ = rows_[++row_].pattern; rowStart_ = n;
+        ++row_; if (!rows_[row_].on || rows_[row_].pattern != pattern_) nextPattern_ = rows_[row_].pattern;
+        rowStart_ = n;
     }
-    const bool fill = fill_ || (song_ && rows_[row_].fill && n - rowStart_ >= int64_t(rows_[row_].bars - 1) * kBar);
-    if (nextPattern_ >= 0 && (n - start_) % kBar == 0) { pattern_ = nextPattern_; nextPattern_ = -1; start_ = n; }
+    if (!song_ && restWait_ && (restWait_ == 1 || n % kBar == 0)) { rests_ = nextRests_; restWait_ = 0; }
+    bool begins = n == 0;
+    if (!song_ && nextScene_ >= 0 && n % (int64_t(sceneBars_) * kBar) == 0) { pattern_ = nextScene_; rests_ = sceneRests_; nextScene_ = -1; start_ = n; begins = true; }
+    const bool fill = fill_ || (song_ && gate(kAutoFill, 0, n)) || (song_ && rows_[row_].fill && n - rowStart_ >= int64_t(rows_[row_].bars - 1) * kBar);
+    if (nextPattern_ >= 0 && (n - start_) % kBar == 0) { pattern_ = nextPattern_; nextPattern_ = -1; start_ = n; begins = true; }
+    if (!song_) {                                     // what the performance did, for the one who writes it down
+        if (begins) move(n, 0, uint32_t(pattern_));
+        if (n == 0 || rests_ != toldRests_) move(n, 1, toldRests_ = rests_);
+        if (n == 0 || fill != toldFill_) move(n, 2, uint32_t(toldFill_ = fill));
+    }
+    const uint32_t rests = song_ ? rows_[row_].mute : rests_;
     Event g; g.pos = double(n); g.step = int(n - start_); g.pattern = pattern_; g.count = song_ ? row_ : -1; push(g);
     for (int k = 0; k < kTracks; ++k) {
         Track& t = tracks_[k];
@@ -340,7 +377,7 @@ void Studio::plan(int64_t n) {
         else if (s.cond == 2) go = go && !fill;
         else if (s.cond > 2) go = go && pass % ((s.cond - 1) / 8) == (s.cond - 1) % 8;
         if (go && s.chance < 100) go = luck(uint32_t(k), uint32_t(n)) * 100.f < float(s.chance);
-        if (song_ && (rows_[row_].mute >> k & 1u)) go = false;
+        if ((rests >> k & 1u) || (song_ && gate(kAutoRest, k, n))) go = false;
         if (!go) { t.heldCount = 0; continue; }
         Event e; e.track = k; e.count = s.count; e.vel = s.vel; e.locks = s.locks;
         for (int i = 0; i < kNotes; ++i) e.note[i] = s.note[i];
@@ -453,6 +490,7 @@ void Studio::voice(Voice& v, float* out, int n, int at) {
     float p[kParams], note = v.note, hz = v.hz, loud = 1.f;
     for (int i = 0; i < kParams; ++i) p[i] = t.p[i];
     const bool own = v.engine == t.engine;
+    if (t.bend != 0.f) { note += t.bend; hz = midiHz(note); }
     if (own) for (int i = 0; i < v.locks.n; ++i) { const ParamInfo& q = kInfo[v.engine][v.locks.index[i]]; p[v.locks.index[i]] = clampf(v.locks.value[i], q.min, q.max); }
     if (own && t.moving) {
         float add[kParams] = {}, bend = 0.f; bool any[kParams] = {};
@@ -689,7 +727,7 @@ void Studio::process(float* l, float* r, int n) {
     int done = 0;
     while (done < n) {
         int run = n - done;
-        if (song_ && autoCount_) {                            // drawn knobs move every 64 samples, counted from the start
+        if (song_ && drawn_) {                            // drawn knobs move every 64 samples, counted from the start
             if (clock_ % 64 == 0 && clock_ != autoAt_) { autoAt_ = clock_; applyAutos(); }
             if (const int g = 64 - int(clock_ % 64); g < run) run = g;
         }

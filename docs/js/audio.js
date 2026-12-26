@@ -3,7 +3,7 @@ import { WHEN, ARP } from "./project.js"; import { knobOf, pointsOf, clipsOf } f
 const cond = (w) => { const i = WHEN.indexOf(w ?? "always"); if (i < 3) return Math.max(0, i); const [a, b] = w.split(":"); return +b * 8 + +a; };
 const here = (p) => new URL(p, import.meta.url);
 export class Audio {
-  constructor(engines, bytes, mod, fx) { this.fx = fx; this.mod = mod; this.engines = engines; this.bytes = bytes; this.ctx = null; this.node = null; this.playing = false; this.tele = null; this.queue = []; this.peaks = new Float32Array(16); this.load = 0; this.out = [0, 0]; this.down = [1, 1, 1]; this.pv = null; this.pvSample = null; }
+  constructor(engines, bytes, mod, fx) { this.bpm = 128; this.fx = fx; this.mod = mod; this.engines = engines; this.bytes = bytes; this.ctx = null; this.node = null; this.playing = false; this.tele = null; this.queue = []; this.peaks = new Float32Array(16); this.load = 0; this.out = [0, 0]; this.down = [1, 1, 1]; this.pv = null; this.pvSample = null; this.trail = []; }
   /** Needs a click or key press. `send` posts the whole project once the core exists. */
   async start(full) {
     this.starting ??= (async () => {
@@ -14,8 +14,8 @@ export class Audio {
     })().catch((e) => { this.starting = null; throw e; });
     await this.starting; if (this.ctx.state !== "running") await this.ctx.resume();
   }
-  receive(m) { if (m.full !== undefined) return this.onfull?.(m.full); this.tele = m; if (m.steps.length) { this.begun = true; this.songAt ??= m.steps[0][1]; } m.out.forEach((p, i) => (this.out[i] = Math.max(this.out[i], p))); m.down.forEach((d, i) => (this.down[i] = Math.min(this.down[i], d))); this.queue.push(...m.steps); m.peaks.forEach((p, k) => (this.peaks[k] = Math.max(this.peaks[k], p))); this.load += (m.load - this.load) * 0.1; }
-  send(...cmds) { this.node?.port.postMessage(cmds); }
+  receive(m) { if (m.full !== undefined) return this.onfull?.(m.full); if (m.notes) return this.onnotes?.(m); this.tele = m; this.trail.push(...m.steps); if (this.trail.length > 64) this.trail.splice(0, this.trail.length - 64); if (m.moves) this.onmoves?.(m.moves); this.ontick?.(); if (m.steps.length) { this.begun = true; this.songAt ??= m.steps[0][1]; } m.out.forEach((p, i) => (this.out[i] = Math.max(this.out[i], p))); m.down.forEach((d, i) => (this.down[i] = Math.min(this.down[i], d))); this.queue.push(...m.steps); m.peaks.forEach((p, k) => (this.peaks[k] = Math.max(this.peaks[k], p))); this.load += (m.load - this.load) * 0.1; }
+  send(...cmds) { for (const c of cmds) if (c[0] === "tempo") this.bpm = c[1]; this.node?.port.postMessage(cmds); }
   /** A sample travels in pieces, so a long one never holds up the sound. s: { data, rate, marks } or null. */
   sample(k, s) {
     const p = this.node?.port, n = s?.data.length ?? 0; if (!p) return; p.postMessage({ begin: { k, n } });
@@ -29,14 +29,22 @@ export class Audio {
     p.postMessage({ end: { source: true, k: i, n, rate: s?.rate ?? 48000 } });
   }
   sliceCmds(k, marks) { return marks?.length ? [...[0, ...marks].map((m, i) => ["slice", k, i, m]), ["slices", k, marks.length + 1]] : [["slices", k, 0]]; }
-  play() { this.queue = []; this.playing = true; this.begun = false; this.send(["seed", (Math.random() * 2 ** 32) >>> 0], ["play"]); }
+  get step() { return 15 / this.bpm; }                          // seconds
+  /** The moment of the sound clock that is heard at a time of performance.now(), and the other way round. */
+  heardAt(ms) { const t = this.ctx.getOutputTimestamp?.(); return t?.performanceTime > 0 ? t.contextTime + (ms - t.performanceTime) / 1000 : this.ctx.currentTime - (this.ctx.outputLatency || 0) + (ms - performance.now()) / 1000; }
+  whenHeard(time) { return performance.now() + (time - this.heardAt(performance.now())) * 1000; }
+  /** Steps since the beginning: what is being made now, or what was heard at a time. Null when nothing plays. */
+  place(ms) { const m = this.tele; if (!this.playing || !m || !(m.place >= 0)) return null; return m.place + ((ms === undefined ? this.ctx.currentTime : this.heardAt(ms)) - m.at) / this.step; }
+  /** { step, pat } of the pattern that was heard at a time, step with its fraction. */
+  spot(ms) { if (!this.playing) return null; const t = this.heardAt(ms), s = this.trail.findLast((x) => x[1] <= t + this.step / 2 && x[0] >= 0); return s ? { step: s[0] + (t - s[1]) / this.step, pat: s[2] } : null; }
+  play(seed = (Math.random() * 2 ** 32) >>> 0) { this.trail = []; if (this.tele) this.tele.place = -1; this.queue = []; this.playing = true; this.begun = false; this.send(["seed", seed], ["play"]); }
   /** Plays the song from one of its rows to the end, once. */
-  playSong(from = 0) { this.queue = []; this.playing = true; this.begun = false; this.songAt = null; if (this.tele) this.tele.row = from; this.send(["seed", this.seedOf()], ["song_play", from]); }
+  playSong(from = 0) { this.trail = []; if (this.tele) this.tele.place = -1; this.queue = []; this.playing = true; this.begun = false; this.songAt = null; if (this.tele) this.tele.row = from; this.send(["seed", this.seedOf()], ["song_play", from]); }
   /** True once the song has ended and its last step has been heard. */
   get over() { return this.playing && this.begun && this.tele?.row === -2 && !this.queue.length; }
   /** The song came to its end by itself: what still sounds rings out. */
   ended() { this.playing = false; this.queue = []; }
-  rowCmds(P) { return [["song", P.song.length], ...P.song.map((r, i) => ["song_row", i, r.pat, r.bars, (r.mute ?? []).reduce((m, k) => m | (1 << k), 0) >>> 0, 0])]; }
+  rowCmds(P) { return [["song", P.song.length], ...P.song.map((r, i) => ["song_row", i, r.pat, r.bars, (r.mute ?? []).reduce((m, k) => m | (1 << k), 0) >>> 0, +!!r.plain, +!!r.on])]; }
   laneCmds(P) { return P.lanes.map((l, i) => ["lane", i, l.level, l.pan, +l.mute, +l.solo, l.echo, l.room]); }
   /** Knobs drawn along the song. One the engine does not have now waits, unheard. */
   autoCmds(P) { const out = [["autos", 0]]; let n = 0; for (const key of P.autos) { const q = knobOf(key, P.tracks, this.engines, this.fx), pts = pointsOf(P.song, key); if (!q?.p || !pts.length) continue; out.push(["auto", n, q.kind, q.k, q.index], ...pts.map(([s, v]) => ["point", n, s, v])); n++; } return [...out, ["autos", n]]; }

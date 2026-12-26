@@ -48,6 +48,11 @@ int main(int argc, char** argv) {
         else if (op[0] == 'K' && get(1)) g.setClips(int(a[0]));
         else if (op[0] == 'L' && get(7)) g.setLane(int(a[0]), float(a[1]), float(a[2]), a[3] != 0, a[4] != 0, float(a[5]), float(a[6]));
         else if (op[0] == 'T' && get(1)) g.setTaps(a[0] != 0);
+        else if (op[0] == 'X' && get(3)) g.setScene(int(a[0]), uint32_t(a[1]), int(a[2]));
+        else if (op[0] == 'R' && get(2)) g.setRests(uint32_t(a[0]), a[1] != 0);
+        else if (op[0] == 'H' && get(3)) g.noteOn(int(a[0]), float(a[1]), float(a[2]));
+        else if (op[0] == 'O' && get(2)) g.noteOff(int(a[0]), float(a[1]));
+        else if (op[0] == 'B' && get(2)) g.setBend(int(a[0]), float(a[1]));
         else if (op[0] == 'b' && get(1)) for (int b = 0; b < int(a[0]); ++b) { g.process(l, r, sb::kBlock); std::fwrite(l, 4, sb::kBlock, out); std::fwrite(r, 4, sb::kBlock, out); }
         else return 3;
     }

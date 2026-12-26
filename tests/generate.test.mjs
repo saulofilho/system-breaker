@@ -18,7 +18,7 @@ for (const st of STYLES) test(`${st.name}: 200 seeds follow the rules, and no tw
   const all = new Set(); for (let seed = 1; seed <= 200; seed++) { const g = generate(lib, st.id, seed); assert.deepEqual(wrong(g, st.id), [], `seed ${seed}`); all.add(JSON.stringify(g.pat)); } assert.equal(all.size, 200);
 });
 test("the same seed gives the same music for ever", () => {
-  const h = createHash("sha256"); for (const s of STYLES) for (const seed of [1, 42, 9999]) h.update(JSON.stringify(generate(lib, s.id, seed))); const got = h.digest("hex").slice(0, 16), want = readFileSync(new URL("fingerprint.txt", import.meta.url), "utf8").trim();
+  const h = createHash("sha256"); for (const s of STYLES) for (const seed of [1, 42, 9999]) { const g = generate(lib, s.id, seed); assert.equal(g.master.sweep, 0); delete g.master.sweep; delete g.master.edge; h.update(JSON.stringify(g)); }   /* phase 8 gave the master a filter, at rest */ const got = h.digest("hex").slice(0, 16), want = readFileSync(new URL("fingerprint.txt", import.meta.url), "utf8").trim();
   assert.equal(got, want, "the styles changed: old seeds now sound different. If that is on purpose, write the new value to tests/fingerprint.txt");
 });
 for (const st of STYLES) test(`${st.name}: every track sounds and nothing clips`, () => {

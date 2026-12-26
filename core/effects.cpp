@@ -136,7 +136,21 @@ void Master::init(float sr) {
     for (Band& b : bump_) b.set(0, 90.f, .9f, 0.f, sr);
 }
 void Master::set(float glue, float tape, float wobble, float gain) { to_[0] = glue; to_[1] = tape; to_[2] = wobble; to_[3] = pow2(gain * .1660964f); if (clock_ == 0) for (int i = 0; i < 4; ++i) now_[i] = to_[i]; }
+// The filter of the live pads. It fades in and out around the middle, where it does nothing at all.
+void Master::filter(float* l, float* r, int n) {
+    if (sweepWet_ == 0.f) { sweepNow_ = 0.f; for (Svf& f : sweep_) f = Svf{}; sweepTick_ = 0; }
+    for (int i = 0; i < n; ++i) {
+        sweepNow_ += (sweepTo_ - sweepNow_) * move_;
+        const float a = absf(sweepNow_), want = absf(sweepTo_) < .02f ? 0.f : 1.f; sweepWet_ += (want - sweepWet_) * move_;
+        if (want == 0.f && sweepWet_ < 1e-4f) { sweepWet_ = 0.f; return; }
+        const bool high = sweepNow_ > 0.f;
+        if ((sweepTick_++ & 15) == 0) { const float hz = high ? 20.f * pow2(a * 8.6f) : 18000.f * pow2(-a * 8.2f); for (Svf& f : sweep_) f.set(hz, .6f + edge_ * edge_ * 7.f, sr_); }
+        float* side[2] = {l, r};
+        for (int c = 0; c < 2; ++c) { const float x = side[c][i]; sweep_[c].tick(x); side[c][i] = x + ((high ? sweep_[c].hp(x) : sweep_[c].lp) - x) * sweepWet_; }
+    }
+}
 void Master::run(float* l, float* r, int n) {
+    if (sweepWet_ > 0.f || absf(sweepTo_) >= .02f) filter(l, r, n);
     for (int i = 0; i < 4; ++i) if (absf(to_[i] - now_[i]) < 1e-4f) now_[i] = to_[i];
     const bool glue = now_[0] > 0.f || to_[0] > 0.f, tape = now_[1] > 0.f || to_[1] > 0.f, wob = now_[2] > 0.f || to_[2] > 0.f;
     if (tape) for (Band& b : bump_) b.set(0, 90.f, .9f, 2.f * now_[1], sr_);

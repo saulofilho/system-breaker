@@ -152,6 +152,10 @@ Each phase ends usable, with tests green and the README updated.
    all stems take 14 s (M2 Pro, in Node). In Chrome, one minute of a song with 4 audio lanes and 8 drawn knobs, exported
    three times meanwhile, had 0 dropouts. Not yet judged by ear; the microphone was tested with a tone made by the page.*
 8. **Live and MIDI.** Scenes, XY pads, performance recording, Web MIDI notes, knobs and clock.
+   *Done 2026-12-26: a recorded performance with scenes, rests, fills and chance plays back as a song with the same bits
+   (`tests/live.test.mjs`). A clock with 3 ms of jitter is followed within a tenth of a step. In Chrome the clock sent had no
+   tick more than 0.12 ms from the mean, by the times handed to Web MIDI. MIDI was tested with pretended devices only, and
+   nothing was judged by ear.*
 9. **Release 1.0.** Six demo songs, guided tour, manual, shortcut sheet, offline install as a desktop web app, landing
    page, share image, checks in Chrome, Firefox and Safari.
 

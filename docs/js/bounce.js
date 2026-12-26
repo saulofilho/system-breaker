@@ -8,7 +8,7 @@ export function stage(job, rate = job.rate) {
   x._initialize?.(); x.sb_init(rate); run([["tempo", P.bpm], ...a.masterCmds(P)]);
   P.tracks.forEach((t, k) => { run([...a.trackCmds(t, k), ...a.stripCmds(t, k), ["mix", k, t.level, t.pan, +t.mute, +t.solo], a.arpCmd(t, k)]); const s = job.dishes[k]; if (s?.data.length) { write(x.sb_sample_begin(k, s.data.length), s.data); x.sb_sample_end(k, s.data.length, s.rate); run(a.sliceCmds(k, s.marks)); } });
   P.pats.forEach((q, i) => q && run(a.patCmds(P, i))); let song = P.song;
-  if (job.what === "pattern") { song = [{ name: "PATTERN " + (job.pat + 1), bars: Math.min(64, Math.ceil(Math.max(...(P.pats[job.pat]?.len ?? [16])) / 16)), pat: job.pat }]; run([["song", 1], ["song_row", 0, job.pat, song[0].bars, 0, 1]]); }
+  if (job.what === "pattern") { song = [{ name: "PATTERN " + (job.pat + 1), bars: Math.min(64, Math.ceil(Math.max(...(P.pats[job.pat]?.len ?? [16])) / 16)), pat: job.pat }]; run([["song", 1], ["song_row", 0, job.pat, song[0].bars, 0, 1, 0]]); }
   else { const ids = [...new Set(clipsOf(P.song).map((c) => c.id))].filter((id) => job.sources.has(id)); ids.forEach((id, i) => { const s = job.sources.get(id), n = s.data.length; const at = x.sb_source_begin(i, n, +!!s.right); write(at, s.data); if (s.right) write(at + n * 4, s.right); x.sb_source_end(i, n, s.rate); }); run([...a.rowCmds(P), ...a.laneCmds(P), ...a.autoCmds(P), ...a.clipCmds(P, (id) => { const i = ids.indexOf(id); return i < 0 ? null : { slot: i, rate: job.sources.get(id).rate }; })]); }
   if (!song.length) throw new Error("there is no song"); run([["seed", a.seedOf(P)]]); return { x, song, seconds: (starts(song).at(-1) * 15) / P.bpm };
 }

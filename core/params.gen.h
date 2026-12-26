@@ -44,7 +44,7 @@ namespace p_grain { enum { pos, spray, size, rate, scan, tune, attack, decay }; 
 namespace p_chip { enum { wave, sweep, sweept, vib, jump, jumpt, attack, decay }; }
 constexpr ParamInfo kStripInfo[] = {{0.0f, 1.0f, 0.0f, false}, {-15.0f, 15.0f, 0.0f, false}, {-15.0f, 15.0f, 0.0f, false}, {150.0f, 9000.0f, 1000.0f, true}, {-15.0f, 15.0f, 0.0f, false}, {0.0f, 1.0f, 0.0f, false}, {0.0f, 1.0f, 0.0f, false}, {0.0f, 1.0f, 0.0f, false}, {0.0f, 1.0f, 0.0f, false}};
 namespace strip { enum { drive, low, mid, midf, high, chorus, duck, echo, room, count }; }
-constexpr ParamInfo kMasterInfo[] = {{0.0f, 5.0f, 3.0f, false}, {0.0f, 0.95f, 0.45f, false}, {500.0f, 16000.0f, 4500.0f, true}, {0.0f, 1.0f, 0.7f, false}, {0.2f, 15.0f, 1.8f, true}, {0.001f, 0.2f, 0.012f, true}, {800.0f, 16000.0f, 6000.0f, true}, {0.0f, 1.0f, 0.7f, false}, {0.0f, 15.0f, 0.0f, false}, {0.03f, 1.0f, 0.18f, true}, {0.0f, 1.0f, 0.0f, false}, {0.0f, 1.0f, 0.0f, false}, {0.0f, 1.0f, 0.0f, false}, {-12.0f, 12.0f, 0.0f, false}};
-namespace master { enum { time, again, etone, elevel, decay, pre, rtone, rlevel, key, release, glue, tape, wobble, gain, count }; }
+constexpr ParamInfo kMasterInfo[] = {{0.0f, 5.0f, 3.0f, false}, {0.0f, 0.95f, 0.45f, false}, {500.0f, 16000.0f, 4500.0f, true}, {0.0f, 1.0f, 0.7f, false}, {0.2f, 15.0f, 1.8f, true}, {0.001f, 0.2f, 0.012f, true}, {800.0f, 16000.0f, 6000.0f, true}, {0.0f, 1.0f, 0.7f, false}, {0.0f, 15.0f, 0.0f, false}, {0.03f, 1.0f, 0.18f, true}, {0.0f, 1.0f, 0.0f, false}, {0.0f, 1.0f, 0.0f, false}, {0.0f, 1.0f, 0.0f, false}, {-12.0f, 12.0f, 0.0f, false}, {-1.0f, 1.0f, 0.0f, false}, {0.0f, 1.0f, 0.25f, false}};
+namespace master { enum { time, again, etone, elevel, decay, pre, rtone, rlevel, key, release, glue, tape, wobble, gain, sweep, edge, count }; }
 constexpr float kEchoSteps[] = {1.0f, 1.3333333333333333f, 2.0f, 3.0f, 4.0f, 6.0f};
 }  // namespace sb

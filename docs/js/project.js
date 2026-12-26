@@ -1,8 +1,8 @@
 // The project: plain data, changed only through History.edit, so undo, autosave and the core stay in step.
 // A step is null, or {v: velocity, n: [notes]} and, only when set: tie, ch (chance %), when, r (ratchet), m (timing, % of a step), l (locks, {parameter: value}).
 import { cleanCut } from "./sample.js";
-import { cleanSong, cleanLanes, cleanKnobs, freshLanes } from "./song.js"; import { usedBy } from "./files.js";
-export const VERSION = 7, TRACKS = 16, PATTERNS = 64, STEPS = 32, MAX_STEPS = 128, NOTES = 4, LOCKS = 4;
+import { cleanSong, cleanLanes, cleanKnobs, freshLanes } from "./song.js"; import { usedBy } from "./files.js"; import { freshLive, cleanLive } from "./perform.js";
+export const VERSION = 8, TRACKS = 16, PATTERNS = 64, STEPS = 32, MAX_STEPS = 128, NOTES = 4, LOCKS = 4;
 export const WHEN = ["always", "fill", "no fill", ...[2, 3, 4, 8].flatMap((b) => Array.from({ length: b }, (_, a) => `${a + 1}:${b}`))];
 export const ARP = { modes: ["off", "up", "down", "up+down", "random", "as written"], every: [["1/4", 4], ["1/8", 2], ["1/8T", 4 / 3], ["1/16", 1], ["1/16T", 2 / 3], ["1/32", 0.5], ["1/64", 0.25]] };
 export const SCALES = [["chromatic", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]], ["major", [0, 2, 4, 5, 7, 9, 11]], ["minor", [0, 2, 3, 5, 7, 8, 10]], ["dorian", [0, 2, 3, 5, 7, 9, 10]], ["phrygian", [0, 1, 3, 5, 7, 8, 10]], ["harm. minor", [0, 2, 3, 5, 7, 8, 11]], ["minor penta", [0, 3, 5, 7, 10]], ["major penta", [0, 2, 4, 7, 9]], ["blues", [0, 3, 5, 6, 7, 10]]];
@@ -16,12 +16,13 @@ export const emptyPattern = () => ({ len: Array(TRACKS).fill(STEPS), steps: Arra
 /** What GENERATE remembers: the style and seed it used last, its chords, how much Mutate moves, which slot is heard and what the other one holds, and the patterns a written song may use again. */
 export const fresh = () => ({ style: "house", seed: 0, prog: null, amount: 1, moved: 0, slot: "A", other: null, made: [] });
 export function blank(engines, fx) {
-  return { v: VERSION, name: "untitled", bpm: 128, master: plain(fx.master), root: 0, scale: 0, gen: fresh(), song: [], lanes: freshLanes(), autos: [], pats: Array.from({ length: PATTERNS }, (_, i) => (i ? null : emptyPattern())),
+  return { v: VERSION, name: "untitled", bpm: 128, master: plain(fx.master), root: 0, scale: 0, gen: fresh(), song: [], lanes: freshLanes(), autos: [], live: freshLive(), pats: Array.from({ length: PATTERNS }, (_, i) => (i ? null : emptyPattern())),
     tracks: Array.from({ length: TRACKS }, (_, k) => ({ name: "TRACK " + (k + 1), short: "T" + String(k + 1).padStart(2, "0"), fam: 0, engine: "kick", p: defaults(engines[0]), level: 0.8, pan: 0.5, mute: false, solo: false, sample: null, arp: 0, every: 3, oct: 1, m: still(), trim: 1, pre: null, fx: plain(fx.strip), keep: false, cut: null })) };
 }
 
 // migrations[n] turns a version n project into version n + 1.
 const migrations = {
+  7: (p) => ({ ...p, v: 8 }),                                     // scenes and pads: load() starts them fresh
   6: (p) => ({ ...p, v: 7 }),                                     // audio lanes and automation: load() starts them empty
   5: (p) => ({ ...p, v: 6 }),                                     // the sample editor: no sample is edited yet
   4: (p) => ({ ...p, v: 5 }),                                     // GENERATE and the song: load() starts them empty
@@ -62,6 +63,7 @@ export function load(raw, engines, fx) {
   const g = p.gen, o = g?.other; out.gen = { ...fresh(), ...about(g), amount: int(g?.amount, 0, 2, 1), slot: g?.slot === "B" ? "B" : "A", made: Array.isArray(g?.made) ? [...new Set(g.made.map((x) => int(x, 0, PATTERNS - 1, 0)))] : [] };
   if (o && Array.isArray(o.tracks) && o.pat) { const es = enginesOf(o.tracks); out.gen.other = { ...about(o), at: int(o.at, 0, PATTERNS - 1, 0), bpm: num(o.bpm, 40, 240, 128), root: int(o.root, 0, 11, 0), scale: int(o.scale, 0, SCALES.length - 1, 0), master: cleanFx(o.master, fx.master), tracks: cleanTracks(o.tracks, es), pat: cleanPat(o.pat, es) }; }
   out.name = typeof p.name === "string" && p.name.trim() ? p.name.replace(/[<>&]/g, "").slice(0, 32) : "untitled"; out.lanes = cleanLanes(p.lanes); out.song = cleanSong(p.song, out.tracks, engines, fx, PATTERNS); out.autos = cleanKnobs(p.autos, out.song, out.tracks, engines, fx);
+  out.live = cleanLive(p.live, out.tracks, engines, fx, PATTERNS);
   return out;
 }
 export const isEmpty = (pat) => !pat || pat.steps.every((t) => t.every((c) => !c));

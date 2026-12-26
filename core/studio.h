@@ -13,7 +13,7 @@ constexpr int kPool = 32 * 1024 * 1024;   // all samples together: 128 MB
 constexpr int kSlices = 64;
 constexpr int kLanes = 4, kClips = 256, kSources = 32, kSourceMax = 14400000;  // audio lanes; a source: 5 min at 48 kHz, one side
 constexpr int kAutos = 32, kPoints = 512, kTaps = kTracks + kLanes + 2;        // taps: every track, every lane, the delay, the reverb
-constexpr int kLog = 1024;
+constexpr int kLog = 1024, kMoves = 256;
 
 struct Locks { uint8_t n = 0, index[kLocks] = {}; float value[kLocks] = {}; };  // parameters this step holds for itself
 struct Step {
@@ -48,6 +48,7 @@ struct Track {
     int tail = 0;                    // samples the effects go on after the last voice
     uint32_t hit = 0;                // voices of the last hit carry this number
     int arp = 0, octaves = 1; float arpEvery = 1.f;
+    float bend = 0;                  // pitch wheel, semitones
     int heldCount = 0; uint8_t held[kNotes] = {}; int64_t heldAt = 0;  // the chord the arpeggiator is on
     float* sample = nullptr; int sampleLen = 0, sampleAt = 0, sampleCap = 0; float sampleRate = 48000.f;  // its place in the pool
     int slices = 0, slice[kSlices] = {};  // where each slice starts; with slices, notes from 60 up choose one
@@ -72,7 +73,7 @@ struct Voice {
     Ladder lad;
 };
 
-enum AutoKind : int { kAutoParam, kAutoStrip, kAutoLevel, kAutoPan, kAutoMaster };
+enum AutoKind : int { kAutoParam, kAutoStrip, kAutoLevel, kAutoPan, kAutoMaster, kAutoRest, kAutoFill };  // the last two are switches: a track rests, the fills play
 struct Auto {                        // a knob drawn along the song. Values go from 0 to 1, as on the screen.
     int kind = 0, track = 0, index = 0, n = 0, at = 0;
     float pos[kPoints] = {}, val[kPoints] = {}, base = 0;
@@ -107,7 +108,7 @@ public:
     void setTempo(float bpm);
     void play();                                      // the pattern, round and round
     void setSong(int rows);
-    void setSongRow(int i, int pattern, int bars, uint32_t mute = 0, bool fill = true);  // mute: a bit for each track that rests
+    void setSongRow(int i, int pattern, int bars, uint32_t mute = 0, bool fill = true, bool on = false);  // mute: a bit for each track that rests; on: the pattern of the row before goes on
     void setAuto(int i, int kind, int track, int index);        // empties it
     void addPoint(int i, float pos, float value);               // pos: steps from the start of the song, in order
     void setAutos(int n);
@@ -126,6 +127,15 @@ public:
     int songRow() const { return shownRow_; }         // -1: no song, -2: it has ended
     void stop();
     void trigger(int track, float vel, float note);   // audition
+    void noteOn(int track, float vel, float note);    // a key goes down: it sounds until noteOff, drums apart
+    void noteOff(int track, float note);
+    void setBend(int track, float semitones);
+    // Live: they wait for their place in the bar. The song has rests of its own, so these do not touch it.
+    void setScene(int pattern, uint32_t rests, int bars);  // on the next bar whose number divides by bars
+    void setRests(uint32_t mask, bool now);           // on the next step, or on the next bar
+    double place() const { return playing_ ? songAt_ + pos0_ + (double(clock_) - clock0_) / stepLen_ : -1.0; }  // steps since the beginning
+    int takeMoves() { const int n = moved_; moved_ = 0; return n; }
+    const float* moves() const { return move_[0]; }   // place, kind (0 a pattern begins, 1 the rests, 2 fills on or off), value
     float* sampleBegin(int track, int len = 480000);  // silences the track, returns room for len samples, or null when the pool is full
     void sampleEnd(int track, int len, float rate);
     void setSlice(int track, int i, int at);
@@ -152,6 +162,8 @@ private:
     void setEcho();
     float duckDown() const;
     void plan(int64_t n);
+    void move(int64_t n, int kind, uint32_t value) { if (moved_ < kMoves) { float* o = move_[moved_++]; o[0] = float(n); o[1] = float(kind); o[2] = float(value); } }
+    bool gate(int kind, int track, int64_t n) const;  // a switch drawn along the song
     void push(const Event& e);
     void fire(const Event& e);
     void hit(int track, float vel, const uint8_t* note, int count, int hold, const Locks* locks);
@@ -177,13 +189,15 @@ private:
     Event queue_[512]; int queued_ = 0;               // sorted by place
     int pattern_ = 0, nextPattern_ = -1, shown_ = 0, lastStep_ = -1, stepOffset_ = -1;
     bool playing_ = false, fill_ = false, song_ = false;
-    struct Row { uint8_t pattern = 0, bars = 4; bool fill = true; uint32_t mute = 0; } rows_[kRows]; int rowCount_ = 0, row_ = 0, shownRow_ = -1; int64_t rowStart_ = 0;
+    struct Row { uint8_t pattern = 0, bars = 4; bool fill = true, on = false; uint32_t mute = 0; } rows_[kRows]; int rowCount_ = 0, row_ = 0, shownRow_ = -1; int64_t rowStart_ = 0;
     int64_t clock_ = 0, next_ = 0, start_ = 0;        // samples since play; the next step to plan; where the pattern began
     double clock0_ = 0, pos0_ = 0, stepLen_ = 0;      // sample clock0_ is at place pos0_ (a tempo change moves both)
-    Auto autos_[kAutos]; int autoCount_ = 0; int64_t autoAt_ = -1; double songAt_ = 0;  // songAt_: the step of the song where play began
+    Auto autos_[kAutos]; int autoCount_ = 0; bool drawn_ = false; int64_t autoAt_ = -1; double songAt_ = 0;  // songAt_: the step of the song where play began
     Source sources_[kSources]; Clip clips_[kClips]; int clipCount_ = 0; Lane lanes_[kLanes]; float laneFade_ = 0;
     bool taps_ = false, logs_ = false; int off_ = 0, logged_ = 0;
     float tap_[kTaps][2][kBlock] = {}, dry_[2][kBlock] = {}, wet_[2][kBlock] = {}, laneBus_[2][kBlock] = {}, log_[kLog][6] = {};
+    int nextScene_ = -1, sceneBars_ = 1, restWait_ = 0; uint32_t rests_ = 0, nextRests_ = 0, sceneRests_ = 0, toldRests_ = 0; bool toldFill_ = false;  // restWait_: 1 the next step, 2 the next bar
+    int moved_ = 0; float move_[kMoves][3] = {};
     uint32_t fired_ = 0, age_ = 0, seed_ = 1;
 };
 }  // namespace sb

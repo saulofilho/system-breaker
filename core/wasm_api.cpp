@@ -30,7 +30,7 @@ API int sb_pattern_now() { return g.pattern(); }
 API void sb_tempo(float bpm) { g.setTempo(bpm); }
 API void sb_play() { g.play(); }
 API void sb_song(int rows) { g.setSong(rows); }
-API void sb_song_row(int i, int p, int bars, unsigned mute, int plain) { g.setSongRow(i, p, bars, mute, !plain); }
+API void sb_song_row(int i, int p, int bars, unsigned mute, int plain, int on) { g.setSongRow(i, p, bars, mute, !plain, on != 0); }
 API void sb_auto(int i, int kind, int k, int index) { g.setAuto(i, kind, k, index); }
 API void sb_point(int i, float pos, float v) { g.addPoint(i, pos, v); }
 API void sb_autos(int n) { g.setAutos(n); }
@@ -49,6 +49,14 @@ API void sb_song_play(int from) { g.playSong(from); }
 API int sb_row() { return g.songRow(); }
 API void sb_stop() { g.stop(); }
 API void sb_trigger(int k, float vel, float note) { g.trigger(k, vel, note); }
+API void sb_note_on(int k, float vel, float note) { g.noteOn(k, vel, note); }
+API void sb_note_off(int k, float note) { g.noteOff(k, note); }
+API void sb_bend(int k, float x) { g.setBend(k, x); }
+API void sb_scene(int p, unsigned rests, int bars) { g.setScene(p, rests, bars); }
+API void sb_rests(unsigned mask, int now) { g.setRests(mask, now != 0); }
+API double sb_place() { return g.place(); }
+API int sb_moves_take() { return g.takeMoves(); }
+API const float* sb_moves_at() { return g.moves(); }
 API float* sb_sample_begin(int k, int len) { return g.sampleBegin(k, len > 0 ? len : 480000); }
 API void sb_slice(int k, int i, int at) { g.setSlice(k, i, at); }
 API void sb_slices(int k, int n) { g.setSlices(k, n); }

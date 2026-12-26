@@ -55,6 +55,7 @@ struct Master {  // compressor, tape, gain, limiter
     static constexpr float kCeiling = .8912509f;       // -1 dBFS
     void init(float sr);
     void set(float glue, float tape, float wobble, float gain);
+    void setSweep(float x, float res) { sweepTo_ = x; edge_ = res; }  // -1 closes a low-pass, 1 a high-pass, 0 is out of the way
     void run(float* l, float* r, int n);
     float takeGlue() { const float x = lowGlue_; lowGlue_ = 1; return x; }
     float takeLimit() { const float x = lowLimit_; lowLimit_ = 1; return x; }
@@ -62,7 +63,8 @@ private:
     float sr_ = 48000.f, to_[4] = {}, now_[4] = {}, power_ = 0, downDb_ = 0, up_ = 0, fall_ = 0, move_ = 0, free_ = 0;
     float lowGlue_ = 1, lowLimit_ = 1;
     float tape_[2][kLine] = {}, loss_[2] = {}, last_[2] = {}, wow_ = 0, flutter_ = 0; int tapeAt_ = 0;
-    Band bump_[2];
+    Band bump_[2]; Svf sweep_[2]; float sweepTo_ = 0, edge_ = .25f, sweepNow_ = 0, sweepWet_ = 0; int sweepTick_ = 0;
+    void filter(float* l, float* r, int n);
     float line_[2][kAhead] = {}, need_[kAhead] = {}, box_[kAhead] = {}, held_ = 1; double sum_ = 0; int at_ = 0;
     int head_ = 0, size_ = 0; int64_t clock_ = 0; int64_t when_[kAhead] = {};
 };

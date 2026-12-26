@@ -1,24 +1,10 @@
 // Drives the studio in headless Chrome with real keys and mouse, and checks what each one did: node tools/ui.mjs [folder for screenshots]
-import { spawn } from "node:child_process"; import assert from "node:assert/strict"; import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs"; import { tmpdir } from "node:os"; import { join } from "node:path";
-const port = 9487, out = process.argv[2], dir = mkdtempSync(join(tmpdir(), "breaker-")), wait = (ms) => new Promise((r) => setTimeout(r, ms)), root = new URL("../docs/", import.meta.url).pathname;
-const web = spawn("python3", ["-m", "http.server", "9488", "--bind", "127.0.0.1", "--directory", root], { stdio: "ignore" });
-const chrome = spawn(process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", ["--headless=new", "--mute-audio", "--no-first-run", `--user-data-dir=${dir}`, `--remote-debugging-port=${port}`, "about:blank"], { stdio: "ignore" });
+import assert from "node:assert/strict"; import { mkdirSync, writeFileSync } from "node:fs"; import { join } from "node:path"; import { studio } from "./browser.mjs";
+const { wait, cdp, run, key, mouse, say, P, text, shot, go, errors, dir, close } = await studio(9487, process.argv[2]);
 let code = 1;
 try {
-  let tab; for (let i = 0; i < 50 && !tab; i++) { await wait(200); tab = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).then((l) => l.find((t) => t.type === "page"), () => null); }
-  const ws = new WebSocket(tab.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r)); let id = 0; const open = new Map(), errors = [];
-  ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) { open.get(m.id)(m); open.delete(m.id); } else if (m.method === "Runtime.exceptionThrown") errors.push(m.params.exceptionDetails.exception?.description); };
-  const cdp = (method, params = {}) => new Promise((r) => { open.set(++id, r); ws.send(JSON.stringify({ id, method, params })); });
-  const run = async (x) => { const r = (await cdp("Runtime.evaluate", { expression: x, awaitPromise: true, returnByValue: true })).result; if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description); return r.result?.value; };
-  const VK = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Enter: 13, Escape: 27, Delete: 46, PageUp: 33, PageDown: 34, F1: 112, F2: 113, Tab: 9, " ": 32 }, M = { alt: 1, ctrl: 2, cmd: 4, shift: 8 };
-  const key = async (k, mod = "", n = 1) => { const p = { key: k, windowsVirtualKeyCode: VK[k] ?? k.toUpperCase().charCodeAt(0), modifiers: mod.split("+").reduce((a, m) => a | (M[m] ?? 0), 0) }; for (let i = 0; i < n; i++) { await cdp("Input.dispatchKeyEvent", { type: "rawKeyDown", ...p }); await cdp("Input.dispatchKeyEvent", { type: "keyUp", ...p }); } };
-  let box; const cell = (x, y) => ({ x: box.x + (x * box.w) / 160, y: box.y + (y * box.h) / 45 });
-  const mouse = async (points, mod = "", count = 1) => { const p = { button: "left", buttons: 1, clickCount: count, modifiers: M[mod] ?? 0 }, [a, ...b] = points; await run("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"); /* a room takes clicks once it is drawn */ await cdp("Input.dispatchMouseEvent", { type: "mousePressed", ...cell(...a), ...p }); for (const q of b) await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", ...cell(...q), ...p }); await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", ...cell(...(b.at(-1) ?? a)), ...p }); };
-  const say = () => run("document.getElementById('say').textContent"), P = (x) => run(`(P => ${x})(breaker.H.p)`), text = (i) => run(`new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(document.getElementById('${i}').innerText))))`);
-  const shot = async (n) => { if (out) { await wait(150); writeFileSync(join(out, n + ".png"), Buffer.from((await cdp("Page.captureScreenshot")).result.data, "base64")); } };
-  const go = async (q) => { await cdp("Page.navigate", { url: "http://127.0.0.1:9488/play/?" + q }); await wait(1500); box = await run("(b => ({ x: b.left, y: b.top, w: b.width, h: b.height }))(document.getElementById('app').getBoundingClientRect())"); };
   const seq = (k, s) => { const i = s % 32; return [2 + 13 + Math.floor(i / 4) * 13 + (i % 4) * 3 + 0.7, 5 + 16 - k + 0.5]; };
-  await cdp("Runtime.enable"); await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }); await go(1); await shot("studio");
+  await go(1); await shot("studio");
   const start = await P("JSON.stringify(P)");
 
   await mouse([seq(8, 1)]); assert.deepEqual(await P("P.pats[0].steps[8][1]"), { v: 0.85, n: [45] }, "a click writes a step");
@@ -103,5 +89,5 @@ try {
   await go(3); await mouse([seq(0, 1)]); await key("u"); await key("F1"); await wait(700); await shot("help"); await key("Escape");
   await go(4); const keep = await P("JSON.stringify(P)"); await mouse([[24, 24.5]]); assert.ok(await P("JSON.stringify(P)") === start, "Demo gives back the demo"); await key("u"); assert.ok(await P("JSON.stringify(P)") === keep, "and it can be undone");
   assert.deepEqual(errors, []); console.log("the screen does what it says"); code = 0;
-} catch (e) { console.error(e); } finally { chrome.kill(); web.kill(); await wait(500); rmSync(dir, { recursive: true, force: true }); }
+} catch (e) { console.error(e); } finally { await close(); }
 process.exit(code);

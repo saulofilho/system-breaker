@@ -1,6 +1,8 @@
 import test from "node:test"; import assert from "node:assert/strict"; import { readFileSync } from "node:fs";
 import { blank, load, History, defaults, emptyPattern, isEmpty, plain, still, SHAPES, RATES } from "../docs/js/project.js"; import { demo, factory } from "../docs/js/demo.js";
 const { engines, mod, ...fx } = JSON.parse(readFileSync(new URL("../docs/js/params.json", import.meta.url)));
+/** A project as an older version wrote it: without the two knobs of the live filter, which must be at rest. */
+const calm = (p) => { for (const q of [p, p.gen?.other]) if (q?.master) { assert.equal(q.master.sweep, 0); delete q.master.sweep; delete q.master.edge; } return p; };
 test("undo and redo give back exactly what was there", () => {
   const p = demo(engines, mod, fx), start = structuredClone(p), seen = [], h = new History(p, (path) => seen.push(path.join("."))); let s = 5; const R = (n) => (s = (s * 48271) % 2147483647) % n;
   for (let i = 0; i < 500; i++) { const k = R(16), x = R(4);
@@ -15,7 +17,7 @@ test("a drag is one undo step, and an edit after undo drops the redo list", () =
   h.edit("same", [[["bpm"], 90]]); assert.equal(h.done.length, 1, "no change, no undo step");
 });
 test("a saved version 1 project still opens", () => { const raw = JSON.parse(readFileSync(new URL("projects/v1.json", import.meta.url))); const p = load(raw, engines, fx);
-  assert.equal(p.v, 7); assert.deepEqual(load(p, engines, fx), p); assert.equal(p.bpm, raw.bpm);
+  assert.equal(p.v, 8); assert.deepEqual(load(p, engines, fx), p); assert.equal(p.bpm, raw.bpm);
   raw.tracks.forEach((t, k) => { const { steps, ...rest } = t; for (const key in rest) assert.deepEqual(p.tracks[k][key], rest[key]); steps.forEach((c, s) => assert.deepEqual(p.pats[0].steps[k][s], c && { v: c.v, n: [c.n] })); });
 });
 test("a new pattern, its steps and their undo", () => {
@@ -34,27 +36,30 @@ test("a damaged project is repaired or refused", () => {
 test("the demo is valid and its samples are in range", () => { assert.deepEqual(load(demo(engines, mod, fx), engines, fx), demo(engines, mod, fx)); for (const s of factory().values()) { let m = 0; for (const v of s.data) { assert.ok(Number.isFinite(v)); m = Math.max(m, Math.abs(v)); } assert.ok(m > 0.7 && m < 0.81); } });
 test("a version 2 project gets still LFOs, and the tables agree with the constants", () => {
   const p = demo(engines, mod, fx), old = structuredClone(p); old.v = 2; for (const t of old.tracks) { delete t.m; delete t.trim; delete t.pre; } const q = load(old, engines, fx);
-  assert.equal(q.v, 7); assert.deepEqual(q.tracks[3].m, still()); assert.equal(q.tracks[3].trim, 1); assert.deepEqual(q.pats, p.pats); assert.equal(mod.shapes.length, SHAPES); assert.equal(mod.rates.length, RATES); assert.equal(mod.rates[still().lfo[0].rate].label, "1/4");
+  assert.equal(q.v, 8); assert.deepEqual(q.tracks[3].m, still()); assert.equal(q.tracks[3].trim, 1); assert.deepEqual(q.pats, p.pats); assert.equal(mod.shapes.length, SHAPES); assert.equal(mod.rates.length, RATES); assert.equal(mod.rates[still().lfo[0].rate].label, "1/4");
   p.tracks[0].m.lfo[0] = { shape: 99, rate: -3, to: "cutoff", amt: 7 }; assert.deepEqual(load(p, engines, fx).tracks[0].m.lfo[0], { shape: 5, rate: 0, retrig: false, to: "off", amt: 1 });
 });
 test("a project saved by phase 2 opens with its steps as they were", () => {
   const old = JSON.parse(readFileSync(new URL("projects/v2.json", import.meta.url))); assert.equal(old.v, 2); const p = load(structuredClone(old), engines, fx);
-  assert.equal(p.v, 7); assert.deepEqual(p.pats, old.pats); old.tracks.forEach((t, k) => { assert.equal(p.tracks[k].engine, t.engine); assert.deepEqual(p.tracks[k].p, t.p); assert.deepEqual(p.tracks[k].m, still()); });
+  assert.equal(p.v, 8); assert.deepEqual(p.pats, old.pats); old.tracks.forEach((t, k) => { assert.equal(p.tracks[k].engine, t.engine); assert.deepEqual(p.tracks[k].p, t.p); assert.deepEqual(p.tracks[k].m, still()); });
 });
 test("a project saved by phase 3 opens as it was, with the mixer at rest", () => {
   const old = JSON.parse(readFileSync(new URL("projects/v3.json", import.meta.url))); assert.equal(old.v, 3); const p = load(structuredClone(old), engines, fx);
-  assert.equal(p.v, 7); assert.deepEqual(p.pats, old.pats); old.tracks.forEach((t, k) => { const { fx: f, keep, cut, ...rest } = p.tracks[k]; assert.deepEqual(rest, t); assert.deepEqual(f, plain(fx.strip)); }); assert.deepEqual(p.master, plain(fx.master));
+  assert.equal(p.v, 8); assert.deepEqual(p.pats, old.pats); old.tracks.forEach((t, k) => { const { fx: f, keep, cut, ...rest } = p.tracks[k]; assert.deepEqual(rest, t); assert.deepEqual(f, plain(fx.strip)); }); assert.deepEqual(p.master, plain(fx.master));
   p.tracks[2].fx = { drive: 9, low: "x", midf: 3 }; p.master = { key: 3.4, time: 99, decay: -1 }; const q = load(p, engines, fx); assert.deepEqual([q.tracks[2].fx.drive, q.tracks[2].fx.low, q.tracks[2].fx.midf], [1, 0, 150]); assert.deepEqual([q.master.key, q.master.time, q.master.decay], [3, 5, 0.2]);
 });
 test("a project saved by phase 4 opens as it was, with nothing kept and no song", () => {
-  const old = JSON.parse(readFileSync(new URL("projects/v4.json", import.meta.url))); assert.equal(old.v, 4); const p = load(structuredClone(old), engines, fx), { gen, song, lanes, autos, name, ...rest } = p;
-  assert.deepEqual({ ...rest, v: 4, tracks: p.tracks.map(({ keep, cut, ...t }) => t) }, old); assert.deepEqual(song, []); assert.equal(gen.slot, "A"); assert.ok(p.tracks.every((t) => t.keep === false));
+  const old = JSON.parse(readFileSync(new URL("projects/v4.json", import.meta.url))); assert.equal(old.v, 4); const p = load(structuredClone(old), engines, fx), { gen, song, lanes, autos, name, live, ...rest } = p;
+  assert.deepEqual({ ...calm(rest), v: 4, tracks: p.tracks.map(({ keep, cut, ...t }) => t) }, old); assert.deepEqual(song, []); assert.equal(gen.slot, "A"); assert.ok(p.tracks.every((t) => t.keep === false));
   p.gen = { style: 4, seed: -7, prog: [1], slot: "Z", other: { tracks: 3 }, made: ["x", 900] }; p.song = [null, { name: 5, bars: 0, pat: 99 }]; const q = load(p, engines, fx); assert.deepEqual(q.gen, { style: "house", seed: 0, prog: null, amount: 1, moved: 0, slot: "A", other: null, made: [0, 63] }); assert.deepEqual(q.song, [{ name: "5", bars: 1, pat: 63 }]);
 });
 test("a project saved by phase 5 opens as it was: song, slots, seeds", () => {
-  const old = JSON.parse(readFileSync(new URL("projects/v5.json", import.meta.url))); assert.equal(old.v, 5); const p = load(structuredClone(old), engines, fx), bare = (l) => l.map(({ cut, ...t }) => t); const { lanes, autos } = p; delete p.name; delete p.lanes; delete p.autos; assert.equal(lanes.length, 4); assert.deepEqual(autos, []);
+  const old = JSON.parse(readFileSync(new URL("projects/v5.json", import.meta.url))); assert.equal(old.v, 5); const p = load(structuredClone(old), engines, fx), bare = (l) => l.map(({ cut, ...t }) => t); const { lanes, autos } = p; delete p.name; delete p.live; calm(p); delete p.lanes; delete p.autos; assert.equal(lanes.length, 4); assert.deepEqual(autos, []);
   assert.deepEqual({ ...p, v: 5, tracks: bare(p.tracks), gen: { ...p.gen, other: { ...p.gen.other, tracks: bare(p.gen.other.tracks) } } }, old); assert.ok(p.song.length > 8); assert.ok(p.tracks.every((t) => t.cut === null));
 });
 test("a project saved by phase 6 opens as it was, with empty audio lanes and nothing drawn", () => {
-  const old = JSON.parse(readFileSync(new URL("projects/v6.json", import.meta.url))); assert.equal(old.v, 6); const p = load(old, engines, fx), { lanes, autos, name, ...rest } = p; assert.deepEqual({ ...rest, v: 6 }, old); assert.equal(lanes.length, 4); assert.deepEqual(autos, []); assert.deepEqual(p.tracks[14].cut.marks, [4000]);
+  const old = JSON.parse(readFileSync(new URL("projects/v6.json", import.meta.url))); assert.equal(old.v, 6); const p = load(old, engines, fx), { lanes, autos, name, live, ...rest } = p; assert.deepEqual({ ...calm(rest), v: 6 }, old); assert.equal(lanes.length, 4); assert.deepEqual(autos, []); assert.deepEqual(p.tracks[14].cut.marks, [4000]);
+});
+test("a project saved by phase 7 opens as it was, with fresh scenes and pads", () => {
+  const old = JSON.parse(readFileSync(new URL("projects/v7.json", import.meta.url))); assert.equal(old.v, 7); const { live, ...rest } = load(old, engines, fx); assert.deepEqual({ ...calm(rest), v: 7 }, old); assert.ok(live.scenes.every((c) => c === null)); assert.deepEqual(live.pads.map((q) => [q.x, q.y, q.hold]), [["m.sweep", "m.edge", false], ["m.again", "m.rlevel", false]]);
 });
