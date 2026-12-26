@@ -3,7 +3,9 @@
 A music studio in text mode, for desktop browsers. 16 tracks, 64 patterns of up to 128 steps, 17 sound
 engines, 150 presets, a sample editor, a mixer with effects, a generator that writes patterns and whole songs, a song timeline with audio and automation, a room for playing live, MIDI in and out, and export to WAV, stems and MIDI files, on one screen of 160 x 45 characters. The sound comes from a C++ core compiled to WebAssembly. No account, no server, nothing to install.
 
-This is **phase 8** of [the plan](PLAN.md): playing live, and MIDI.
+**[Open it](https://saulofilho.github.io/system-breaker/)**, take the [tour](https://saulofilho.github.io/system-breaker/play/?tour), or read the [manual](https://saulofilho.github.io/system-breaker/manual/).
+
+This is the first part of **phase 9** of [the plan](PLAN.md): tour, manual, offline use and front page. Six demo songs come before version 1.0.
 
 ![The studio: pattern, track, project, mixer and sample panels in text mode](docs/media/studio.png)
 
@@ -29,7 +31,7 @@ This is **phase 8** of [the plan](PLAN.md): playing live, and MIDI.
 python3 -m http.server 9433 --directory docs
 ```
 
-Open <http://localhost:9433> and press Space. It needs a window about 1280 pixels wide or more.
+Open <http://localhost:9433/play/> and press Space. It needs a window about 1280 pixels wide or more.
 
 ## What works
 
@@ -83,6 +85,9 @@ Open <http://localhost:9433> and press Space. It needs a window about 1280 pixel
 - **MIDI** (I): notes, velocity, bend and the sustain pedal, for the chosen track or a channel per track. Tie any knob, slider
   or key to a knob, a pad, a scene, a rest or Play. Follow a clock, or send one, and send every note that plays. It needs a
   browser with Web MIDI: tested in Chrome, with pretended devices only. Safari has none.
+- **Tour** (F3): eleven steps, each waits until you have done it. At the end your work can go back to how it was.
+- **Manual and shortcut sheet,** the sheet on one page of A4.
+- **Without internet:** after the first visit to the site it opens offline, and Chrome, Edge and Safari can install it as an app.
 - **Undo** for every change, with the list on screen. A drag is one step.
 - **Autosave** in this browser, samples included.
 - Five colour themes (F2). F1 shows every key.
@@ -117,6 +122,9 @@ Open <http://localhost:9433> and press Space. It needs a window about 1280 pixel
 | `docs/js/perform.js` | scenes, pads, a performance written down as a song, notes written into steps |
 | `docs/js/midi-io.js` | MIDI messages, clock in and out, notes out |
 | `docs/js/project.js` | project data, undo, versions, autosave |
+| `docs/index.html`, `site.js` | the front page, which plays the demo with the real core |
+| `docs/manual/`, `docs/js/keys.js` | the manual, and every key in one table that fills manual and sheet |
+| `docs/sw.js`, `docs/js/offline.js` | offline use. `tools/build-sw.mjs` writes the list of files; `make` runs it |
 | `docs/play/` | the screen, drawn with [Cellframe](https://github.com/saulofilho/cellframe) |
 | `docs/moodboard/` | the mood board, kept as it was |
 
@@ -146,6 +154,9 @@ clock is followed with 3 ms of jitter, and the clock that is sent is checked tic
 
 `node tools/ui.mjs` uses the screen with real keys and mouse in Chrome and checks what each one did.
 `node tools/ui-live.mjs` does it for the live room, notes on the keys and MIDI, with a pretended keyboard and synth. Both can run at once.
+`node tools/ui-tour.mjs` takes the whole tour. `node tools/ui-site.mjs` checks the pages, then turns the server off and uses the studio offline.
+`swift tools/webkit.swift http://127.0.0.1:9433/` uses it in the Mac's own WebKit, the engine of Safari. `node tools/pictures.mjs` draws the icons and the
+share picture. On localhost the offline copy is off, so you always see your last change; add `?sw` to turn it on.
 `node tools/seeds.mjs 1000` renders 1,000 seeds of each style and lists any that is silent or clips.
 `node tools/load.mjs` measures the CPU and fails if an engine is over its budget. `node tools/mixload.mjs` does the same with every
 effect on. `node tools/levels.mjs` measures the loudness of each engine. `node tools/presets.mjs` levels the presets again after a change to an engine or a preset, and

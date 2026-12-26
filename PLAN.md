@@ -158,6 +158,10 @@ Each phase ends usable, with tests green and the README updated.
    nothing was judged by ear.*
 9. **Release 1.0.** Six demo songs, guided tour, manual, shortcut sheet, offline install as a desktop web app, landing
    page, share image, checks in Chrome, Firefox and Safari.
+   *First part done 2026-12-26: tour, manual, shortcut sheet, offline install, front page and share image. In Chrome the studio
+   opens, plays and exports with the server off, and a new version waits for the old one to close. In WebKit, Safari's engine,
+   it plays, generates, exports and saves. To do: the six demo songs, which wait for the user's ear, and a check in Firefox and
+   in Safari itself.*
 
 Order matters: 1 to 4 make an instrument, 5 makes it fun, 6 and 7 make it a studio. After phase 5 it is worth showing.
 

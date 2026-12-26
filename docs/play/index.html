@@ -4,7 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SYSTEM BREAKER</title>
-<link rel="icon" href="data:,">
+<meta name="description" content="The studio itself: 16 tracks, 17 engines, generator, song and export, in text mode.">
+<link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="../icons/180.png">
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#DDE8E6">
 <link rel="stylesheet" href="../vendor/cellframe/cellframe.css">
 <link rel="stylesheet" href="../vendor/cellframe/themes.css">
 <link rel="stylesheet" href="style.css">
@@ -16,7 +20,7 @@
 <div id="app">
   <div class="at bar" style="--x:0;--y:0;--w:160"> SYSTEM BREAKER</div>
   <div class="at" style="--x:20;--y:0;--w:67"><button data-tui="button" id="b-gen">Generate</button> <button data-tui="button" id="b-cut">Sample</button> <button data-tui="button" id="b-song">Song</button> <button data-tui="button" id="b-out">Export</button> <button data-tui="button" id="b-live">Live</button> <button data-tui="button" id="b-midi">MIDI</button></div>
-  <div class="at" style="--x:113;--y:0;--w:47;text-align:right"><button data-tui="button" id="b-theme">Theme</button> <button data-tui="button" id="b-help" data-tui-open="help">Help</button> </div>
+  <div class="at" style="--x:103;--y:0;--w:57;text-align:right"><button data-tui="button" id="b-theme">Theme</button> <button data-tui="button" id="b-tour">Tour</button> <button data-tui="button" id="b-help" data-tui-open="help">Help</button> </div>
   <pre class="tui at" id="transport" data-tui="box" data-weight="double" data-cols="160" style="--x:0;--y:1">
 <button data-tui="button" id="b-play" data-default>Play</button>  TEMPO <span data-tui="input" data-cols="5" data-label="Tempo"><input id="bpm" value="128" inputmode="decimal" maxlength="5"></span>
 </pre>
@@ -36,6 +40,7 @@ ENGINE
 ---
 </pre>
   <pre class="at live" id="l-top" style="--x:30;--y:2" aria-hidden="true"></pre>
+  <div class="at" id="tour" style="--x:29;--y:1;--w:130" role="status" hidden></div>
   <pre class="at live" id="l-seq" style="--x:2;--y:5" tabindex="0" role="application" aria-label="Pattern, 16 tracks by 32 steps. Arrow keys move, Enter switches a step, Shift with the arrows selects, Alt with the arrows changes the note."></pre>
   <pre class="at live" id="l-eng" style="--x:129;--y:5"></pre>
   <pre class="at live" id="l-tab" style="--x:122;--y:6"></pre>
@@ -74,7 +79,7 @@ PgUp PgDn    32 steps back, on           C  W    edit, load a sample
 D            duplicate the pattern       Q  I    live, MIDI
 L            lock: knobs change the step A  O    song, export and files
                                          N       play notes on the keys
-                                         F1 F2   help, theme
+                                         F1 F2   help, theme     F3 tour
 
 <span class="cf-h">WHAT A STEP SHOWS</span>                        <span class="cf-h">OTHER BOXES</span>
 ▂▂ ▅▅ ██     velocity                    Tab     next box
@@ -84,7 +89,7 @@ L            lock: knobs change the step A  O    song, export and files
 ‹█ ›█        early, late
 ██*          has locked knobs            Work is saved as you go.
 ---
-::center <button data-tui="button" data-hotkey="o" data-default data-cancel data-tui-close>OK</button>
+::center <a href="../manual/" target="_blank">Manual</a>   <a href="../manual/keys.html" target="_blank">Every key</a>   <button data-tui="button" data-hotkey="o" data-default data-cancel data-tui-close>OK</button>
 </pre>
 </div>
 <input type="file" id="file" accept="audio/*,.wav" hidden>

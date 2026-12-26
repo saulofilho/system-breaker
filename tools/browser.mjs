@@ -1,8 +1,8 @@
 // Opens the studio in headless Chrome and hands over real keys and a real mouse. Each script takes its own port, so they can run at the same time.
 import { spawn } from "node:child_process"; import { mkdtempSync, writeFileSync, rmSync } from "node:fs"; import { tmpdir } from "node:os"; import { join } from "node:path";
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)), codeOf = (k) => (/^[a-z]$/i.test(k) ? "Key" + k.toUpperCase() : /^\d$/.test(k) ? "Digit" + k : { " ": "Space", ";": "Semicolon" }[k] ?? k);
-export async function studio(port, out) {
-  const dir = mkdtempSync(join(tmpdir(), "breaker-")), root = new URL("../docs/", import.meta.url).pathname;
+export async function studio(port, out, folder) {
+  const dir = mkdtempSync(join(tmpdir(), "breaker-")), root = folder ?? new URL("../docs/", import.meta.url).pathname;
   const web = spawn("python3", ["-m", "http.server", String(port + 1), "--bind", "127.0.0.1", "--directory", root], { stdio: "ignore" });
   const chrome = spawn(process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", ["--headless=new", "--mute-audio", "--no-first-run", `--user-data-dir=${dir}`, `--remote-debugging-port=${port}`, "about:blank"], { stdio: "ignore" });
   const close = async () => { chrome.kill(); web.kill(); await wait(500); rmSync(dir, { recursive: true, force: true }); };
@@ -21,6 +21,6 @@ export async function studio(port, out) {
   const shot = async (n) => { if (out) { await wait(150); writeFileSync(join(out, n + ".png"), Buffer.from((await cdp("Page.captureScreenshot")).result.data, "base64")); } };
   const go = async (q) => { await cdp("Page.navigate", { url: `http://127.0.0.1:${port + 1}/play/?${q}` }); await wait(1500); box = await run("(b => ({ x: b.left, y: b.top, w: b.width, h: b.height }))(document.getElementById('app').getBoundingClientRect())"); };
   await cdp("Runtime.enable"); await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-  return { wait, cdp, run, key, press, lift, mouse, say, P, text, shot, go, errors, dir, close };
+  return { wait, cdp, run, key, press, lift, mouse, say, P, text, shot, go, errors, dir, close, cut: () => web.kill() };
   } catch (e) { await close(); throw e; }
 }

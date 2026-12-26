@@ -19,6 +19,7 @@ export function playing(C) {
   S.launch = async (i) => { const s = L().scenes[i]; if (!s) return store(i); sel = i; if (!(await C.sound())) return; wish = maskOf(s.rest); audio.send(["scene", s.pat, wish, L().every]); C.setPat(s.pat); if (audio.playing) { waits = i; say(`Scene ${i + 1} starts on the next ${L().every === 1 ? "bar" : `group of ${L().every} bars`}.`); } else { real = wish; say(`Scene ${i + 1}. Space plays it.`); } draw(); };
   const rests = (mask) => { wish = mask >>> 0; audio.send(["rests", wish, +L().now]); if (!audio.playing) real = wish; draw(); };
   S.rest = (k) => { rests(wish ^ (1 << k)); say(`${P.tracks[k].name} ${(wish >>> k) & 1 ? "rests" : "plays"}${audio.playing ? (L().now ? "." : " from the next bar.") : "."}`); };
+  S.clear = () => rests(0);
   S.rests = (k) => !!((real >>> k) & 1); S.count = () => listOf(real).length;
   const fromSong = () => { if (!P.song.length) return say("There is no song to take scenes from."); const seen = new Set(), l = []; for (const r of P.song) { const s = { pat: r.pat, rest: r.mute ?? [] }, id = JSON.stringify(s); if (!seen.has(id) && l.length < SCENES) { seen.add(id); l.push(s); } } set({ scenes: Array.from({ length: SCENES }, (_, i) => l[i] ?? null) }, "scenes from the song"); say(`${l.length} scenes, one for each different part of the song.`); draw(); };
   /** What the core did: place, kind, value. */

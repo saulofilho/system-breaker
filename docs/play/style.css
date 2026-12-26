@@ -54,3 +54,9 @@ noscript{padding:2em}
 #l-tab{z-index:1}
 #l-tab>div>*{background:var(--cf-bg)}
 #l-tab .sel{background:var(--cf-fg)}
+#tour{z-index:4;background:var(--cf-accent);color:var(--cf-bg);text-shadow:none;overflow:hidden}
+#tour[hidden]{display:none}
+#tour>div{height:var(--cf-lh)}
+#tour .tb{font-weight:700}
+#tour button{all:unset;cursor:pointer;font-weight:700}
+#tour button:hover,#tour button:focus-visible{background:var(--cf-bg);color:var(--cf-accent)}

@@ -1,1 +1,66 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><title>SYSTEM BREAKER</title><meta http-equiv="refresh" content="0;url=play/"><a href="play/">Open the studio</a></html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SYSTEM BREAKER, a music studio in text mode</title>
+<meta name="description" content="A whole music studio in your browser, drawn in text: 16 tracks, 17 engines, 150 sounds, a generator that writes songs, a timeline, live scenes and export. Free, no account.">
+<link rel="canonical" href="https://saulofilho.github.io/system-breaker/">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#DDE8E6">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SYSTEM BREAKER">
+<meta property="og:title" content="SYSTEM BREAKER, a music studio in text mode">
+<meta property="og:description" content="16 tracks, 17 engines, 150 sounds and a generator that writes songs, in your browser. No account, nothing to install.">
+<meta property="og:url" content="https://saulofilho.github.io/system-breaker/">
+<meta property="og:image" content="https://saulofilho.github.io/system-breaker/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A sixteen-track pattern drawn in coloured blocks, under the words SYSTEM BREAKER">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="site.css">
+<script type="module" src="site.js"></script>
+</head>
+<body>
+<header class="top"><b>SYSTEM BREAKER</b><a href="manual/">Manual</a><a href="manual/keys.html">Keys</a><a href="https://github.com/saulofilho/system-breaker">Source</a><a class="go" href="play/">[ Open the studio ]</a></header>
+<main>
+<section class="band hero"><div class="in">
+<h1>SYSTEM BREAKER</h1>
+<div><p class="lead">A whole music studio in your browser, drawn in text. No account, nothing to install.</p>
+<div class="btns"><button class="btn main" id="play">Play this pattern</button><a class="btn" href="play/">Open the studio</a></div></div>
+</div>
+<div class="pat" id="pat" role="img" aria-label="The demo pattern: sixteen tracks of thirty-two steps, as blocks in four colours"></div></section>
+<p class="note" id="note" aria-live="polite" style="margin:0;max-width:none">This is the studio's own sound engine and the pattern it opens with. Play it, then click the blocks.</p>
+
+<section class="band"><div class="in">
+<div class="row"><div><h2>Write it step by step, or on a piano roll</h2><p>16 tracks, each with its own length up to 128 steps. A step holds a chord, a chance, a repeat, a push in time, and up to four knobs that move for that step only.</p><p class="dim">17 engines, from drums to FM, wavetable and a 303-like acid voice, and 150 sounds to begin from.</p></div><a href="play/"><img src="media/studio.png" width="1440" height="900" alt="The studio: pattern, sound, mixer and step boxes in one text screen"></a></div>
+<div class="row"><div><h2>Ask for a pattern, keep what you like</h2><p>Ten styles write drums, bass, chords, a tune and the mix from one number. Keep some tracks, write the rest again, compare two versions, then turn the pattern into a whole song.</p><p class="dim">It follows rules written by hand. There is no AI model behind it, and the same number always gives the same music.</p></div><img src="media/generate.png" width="1440" height="900" loading="lazy" alt="The generate room: ten styles, the tracks one seed wrote, and the parts of a song"></div>
+<div class="row"><div><h2>Play it live, and the performance becomes a song</h2><p>Scenes that start on the bar, a letter to rest each track, and two pads for any knobs you choose. Record it, and it comes back as parts and lines you can edit.</p></div><img src="media/live.png" width="1440" height="900" loading="lazy" alt="The live room: scenes, tracks to rest, and two pads"></div>
+<div class="row"><div><h2>Finish it, and take it out</h2><p>A timeline with audio lanes and drawn knobs. Export the mix, a file for every track, the notes as MIDI, or the whole project in one file.</p></div><img src="media/song.png" width="1440" height="900" loading="lazy" alt="The song room: parts, sixteen tracks, four audio lanes and a drawn knob"></div>
+</div></section>
+
+<section class="band fill" id="install"><div class="in">
+<h2>It works without internet</h2>
+<p id="off">After the first visit the studio stays in your browser, ready for a train or a cabin. Everything you make stays on your computer too: nothing is sent anywhere.</p>
+<div class="btns"><button class="btn" id="add" hidden>Install it as an app</button><a class="btn" href="play/?tour">Take the tour</a></div>
+<div class="two"><p><b>Chrome and Edge:</b> the install button at the right end of the address bar.</p><p><b>Safari on a Mac:</b> File, then Add to Dock.</p></div>
+</div></section>
+
+<section class="band"><div class="in">
+<h2>What is in it</h2>
+<dl>
+<div><dt>Engines</dt><dd>kick, snare, hat, clap, perc, acid, analog, FM, wavetable, harmonic, modal, supersaw, keys, ensemble, chip, sampler, granular</dd></div>
+<div><dt>Movement</dt><dd>2 LFOs, 2 envelopes and an arpeggiator on every track</dd></div>
+<div><dt>Mixer</dt><dd>drive, EQ, chorus, ducking and sends per track; compressor, tape and limiter on the master</dd></div>
+<div><dt>Samples</dt><dd>record or load, cut, stretch, tune, slice by the hits, build a kit from a folder</dd></div>
+<div><dt>Song</dt><dd>up to 128 parts, 4 audio lanes, 32 drawn knobs</dd></div>
+<div><dt>MIDI</dt><dd>keyboards, controllers and clock, in browsers that have Web MIDI</dd></div>
+<div><dt>Export</dt><dd>WAV in 16, 24 or 32 bits, stems, MIDI files, project files</dd></div>
+<div><dt>Needs</dt><dd>a computer with a window about 1280 pixels wide. This page plays on a phone; the studio is not made for one</dd></div>
+</dl></div></section>
+</main>
+<footer><p>Written in C++ and plain JavaScript, drawn with <a href="https://github.com/saulofilho/cellframe">Cellframe</a>. <a href="https://github.com/saulofilho/system-breaker">Source and tests</a>. <a href="manual/">Manual</a>. <a href="manual/keys.html">All the keys on a sheet</a>.</p></footer>
+</body>
+</html>

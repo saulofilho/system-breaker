@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SYSTEM BREAKER manual</title>
+<meta name="description" content="How to use SYSTEM BREAKER: patterns, sounds, samples, mixer, generate, song, live, MIDI and export.">
+<link rel="icon" href="../icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../site.css">
+<script type="module" src="../js/keys.js"></script>
+</head>
+<body>
+<header class="top"><b>SYSTEM BREAKER</b><a href="../">Front page</a><a href="keys.html">Every key</a><a class="go" href="../play/">[ Open the studio ]</a></header>
+<div class="book"><nav aria-label="Chapters"><a href="#start">Start</a><a href="#pattern">The pattern</a><a href="#roll">The piano roll</a><a href="#sounds">Sounds and knobs</a><a href="#sample">Samples</a><a href="#mixer">The mixer</a><a href="#generate">Generate</a><a href="#song">The song</a><a href="#live">Playing live</a><a href="#notes">Playing notes</a><a href="#midi">MIDI</a><a href="#export">Export and saving</a><a href="#offline">Without internet</a><a href="#trouble">When something is wrong</a></nav>
+<main><h1>Manual</h1><p class="lead">What each room does, and its keys. Read the first two chapters and look up the rest.</p>
+<section id="start"><h2>Start</h2>
+<p>Open <a href="../play/">the studio</a> in a browser window about 1280 pixels wide or more, and press Space. What plays is the demo. Change anything: the list of what you did is in the PROJECT box, and U takes it back.</p>
+<p>The <a href="../play/?tour">tour</a> goes through the whole studio in eleven steps, each one something you do. F3 starts it at any time. F1 shows the keys, F2 changes the colours.</p>
+<h3>Three ways in</h3><ul><li><b>From nothing:</b> press Clear steps in the PROJECT box, then click in the pattern.</li><li><b>From an idea:</b> press G, choose a style, press Enter until you like it, and change it from there.</li><li><b>From a sound:</b> drop a file on a track, or press C and then R to record one.</li></ul></section>
+<section id="pattern"><h2>The pattern</h2>
+<p>Sixteen tracks, one on each row. A pattern has 1 to 128 steps on each track, and tracks of different lengths run against each other. The screen shows 32 steps at a time.</p>
+<p>Click a place to write or erase a step, or drag to write many. The STEP box, at the bottom right, has everything about the step under the cursor:</p>
+<ul><li><b>Notes:</b> up to four. More than one makes a chord on the engines that can play chords.</li><li><b>Velocity:</b> how loud. The height of the block.</li><li><b>Chance:</b> how often it plays. Marked <code>?</code>.</li><li><b>When:</b> always, only in fills, never in fills, or on some rounds: <code>1:2</code> plays on the first of every two.</li><li><b>Ratchet:</b> one to eight hits inside the step. A small number shows how many.</li><li><b>Timing:</b> up to half a step early or late. Marked <code>‹</code> and <code>›</code>.</li><li><b>Tie:</b> holds the step before and glides to this note.</li></ul>
+<h3>Locks</h3><p>Press L and turn a knob: only the chosen step changes, up to four knobs on each. The step gets a <code>*</code>. Press L again to go back to the knobs of the track.</p>
+<h3>Arpeggio</h3><p>The last rows of the STEP box belong to the track. The arpeggio plays the notes of a chord one by one, for as long as the chord is tied.</p>
+<h3>64 patterns</h3><p>The bracket keys go to another. While the music plays, it starts on the next bar. A pattern can hold other notes, but the sound of a track is the same in all of them.</p><div data-keys="main"></div><div data-keys="any"></div></section>
+<section id="roll"><h2>The piano roll</h2>
+<p>Press P. It shows the notes of one track. Click to write a note and drag to the right to hold it. Below are the velocities. K changes the scale, which marks the notes that belong to it, and Shift+K the key.</p><img src="../media/roll.png" width="1440" height="900" loading="lazy" alt="The piano roll with a held note and a chord"><div data-keys="roll"></div></section>
+<section id="sounds"><h2>Sounds and knobs</h2>
+<p>Press B for 150 sounds in six groups. The arrows try them on the track while the music plays. E changes only the engine.</p><img src="../media/sounds.png" width="1440" height="900" loading="lazy" alt="The sound browser">
+<p>The TRACK box has the knobs. Press V to see its two other sides:</p><ul><li><b>LFO:</b> two on each track. They move a knob, the pitch or the volume, in time with the tempo or freely.</li><li><b>Envelopes:</b> two, started by each note.</li></ul><div data-keys="sounds"></div></section>
+<section id="sample"><h2>Samples</h2>
+<p>Press W, drop a file on a track, or press C and then R to record, up to 60 seconds. The editor shows the original above and what really plays below. The original never changes, so every setting can go back.</p><img src="../media/sample.png" width="1440" height="900" loading="lazy" alt="The sample editor: the original above, the result below">
+<ul><li><b>Pitch</b> does not change the length, and <b>stretch</b> does not change the pitch. <b>Fit</b> makes the sound last a number of steps, at any tempo.</li><li><b>Slices</b> go on the hits, in equal parts, or where you press I. Each plays on its own note from C4 up. N writes them into the pattern.</li><li><b>A folder</b> (O) is sorted by how each file sounds: kicks, snares, claps, hats and so on. It makes mistakes. K builds a kit from it.</li></ul>
+<p>The browser asks before it opens the microphone. All sounds together can take up to 128 MB.</p><div data-keys="sample"></div></section>
+<section id="mixer"><h2>The mixer</h2>
+<p>Press X. Each track has drive, three bands of EQ, chorus, ducking and a send to the delay and to the reverb.</p><img src="../media/mixer.png" width="1440" height="900" loading="lazy" alt="The mixer room">
+<h3>Make the bass breathe</h3><ol><li>In the SIDECHAIN group, on the right, choose the kick as KEY.</li><li>On the bass track, turn up DUCK. It now steps back at each kick.</li><li>RELEASE sets how fast it comes back.</li></ol>
+<p>It works with the key track muted, too. The master has a compressor, tape, wobble and gain. At the end a limiter keeps every sample under -1 dBFS.</p><div data-keys="mixer"></div></section>
+<section id="generate"><h2>Generate</h2>
+<p>Press G, choose a style and press Enter. It writes drums, bass, chords, a tune, the sounds and the mix into this pattern. The number is the seed: type it and press Enter to get the same music again.</p><img src="../media/generate.png" width="1440" height="900" loading="lazy" alt="The generate room">
+<ul><li><b>K</b> keeps the chosen track. The rest is written again around it, in the same key and tempo.</li><li><b>T</b> changes a few things. The - and + keys set how much.</li><li><b>A</b> switches between two versions.</li><li><b>W</b> writes a whole song from this pattern, into patterns that are empty.</li></ul>
+<p>New music brings new sounds, and a track has one sound for all its patterns, so your other patterns will sound different as well. U takes all of it back at once.</p><div data-keys="gen"></div></section>
+<section id="song"><h2>The song</h2>
+<p>Press A. A song is a row of parts, each with a pattern and a number of bars. On the row of a track, Enter lets it rest in that part.</p><img src="../media/song.png" width="1440" height="900" loading="lazy" alt="The song room">
+<h3>Audio lanes</h3><p>Four lanes hold sounds of up to five minutes, in stereo. On a lane, W loads one at the cursor and R records while the song plays.</p>
+<h3>Drawn knobs</h3><p>Press K, choose a knob, and draw its line with the mouse. After the song the knob goes back to its own place. A song holds 32 of them.</p><div data-keys="song"></div></section>
+<section id="live"><h2>Playing live</h2>
+<p>Press Q. A scene is a pattern and the tracks that rest in it. An empty scene keeps what plays now. The letters beside the track names rest them and bring them back.</p><img src="../media/live.png" width="1440" height="900" loading="lazy" alt="The live room">
+<p>Each pad moves two knobs. C and V choose which. A pad never changes your project: when you let go, the knobs go back, unless X made the pad stay.</p>
+<h3>Record a performance</h3><p>Press P, play, and press P again. It becomes the song, in parts and lines you can edit in A. It takes the place of the song that was there, and U brings that one back. Pads are written once a step, so a very quick flick is lost.</p><div data-keys="live"></div></section>
+<section id="notes"><h2>Playing notes</h2>
+<p>Press N and the keyboard becomes a piano. Enter records: while the music plays, each note goes to the step where you played it. While it is stopped, each one is written at the cursor, which then moves on.</p><div data-keys="notes"></div></section>
+<section id="midi"><h2>MIDI</h2>
+<p>Press I, then Enter on CONNECT. The browser asks once. Keyboards play the chosen track, or one track per channel.</p><img src="../media/midi.png" width="1440" height="900" loading="lazy" alt="The MIDI room">
+<h3>Tie a control</h3><ol><li>Press L and choose what it should move: a knob, a pad, a scene, a track to rest, or Play.</li><li>Move the slider, or press the key, on your controller.</li></ol>
+<p>FOLLOW takes tempo, start and stop from another machine. SEND CLOCK and SEND NOTES do the opposite. These settings belong to the browser, not to the project. Safari has no Web MIDI.</p><div data-keys="midi"></div></section>
+<section id="export"><h2>Export and saving</h2>
+<p>Press O. It exports the song, or one pattern, faster than it plays, and you can go on working.</p><ul><li><b>WAV</b> in 16, 24 or 32 bits. With stems you get a ZIP: the mix, the mix without the master, and one file for each track, lane, the delay and the reverb.</li><li><b>MIDI</b> has the notes as they were played. Knobs and audio are not in it.</li><li><b>The project file</b> ends in <code>.breaker</code> and holds everything, sounds included.</li></ul>
+<h3>Where your work is</h3><p>It is saved in this browser, on this computer, as you go. There is no account and no copy anywhere else. Browsers can clear what pages keep, so <b>save a project file of anything you care about</b>. It also takes your work to another browser.</p><div data-keys="out"></div></section>
+<section id="offline"><h2>Without internet</h2>
+<p>After the first visit the studio opens without a connection. To have it as an app with its own window:</p><ul><li><b>Chrome and Edge:</b> the install button at the right end of the address bar.</li><li><b>Safari on a Mac:</b> File, then Add to Dock. The app keeps its own copy of your work, so take it over with a project file.</li></ul><p>A new version comes by itself. It opens after you close every page of the old one.</p></section>
+<section id="trouble"><h2>When something is wrong</h2>
+<ul><li><b>No sound:</b> click once in the page and press Space. Then look for a muted track, a solo on another one, or tracks that rest in Live (Q, then M).</li><li><b>Crackling:</b> look at LOAD in the top bar. Close other heavy pages, or use fewer HARMONIC and MODAL tracks, the two heaviest engines.</li><li><b>The letters play notes:</b> press Escape.</li><li><b>F1 to F3 do nothing:</b> on many laptops you need to hold Fn. The buttons at the top right do the same.</li><li><b>The text is too small:</b> make the window wider. The screen always shows 160 columns.</li><li><b>The work is gone:</b> the browser cleared it, or this is another browser. Load your project file with O, then L.</li></ul></section>
+</main></div>
+</body>
+</html>

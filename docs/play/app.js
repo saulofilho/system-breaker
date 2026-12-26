@@ -1,6 +1,6 @@
 // The studio's screen: 160 x 45 text cells. Cellframe draws the frames and controls; the layers here draw what moves.
 import { History, load, defaults, restore, saveProject, saveSample, keepOld, emptyPattern, isEmpty, TRACKS, PATTERNS, MAX_STEPS, NOTES, LOCKS, WHEN, ARP, SCALES, VERSION, still, targetsOf } from "../js/project.js";
-import { demo, factory } from "../js/demo.js"; import { arrange } from "./arrange.js"; import { exporting } from "./out.js"; import { playing as playLive } from "./live.js"; import { wires } from "./midi.js"; import { noteCells } from "../js/perform.js"; import { knobTitle } from "./arrange.js"; import { knobOf } from "../js/song.js"; import { openFile } from "../js/files.js"; import { clipsOf, LANE_SECONDS } from "../js/song.js";
+import { demo, factory } from "../js/demo.js"; import { arrange } from "./arrange.js"; import { exporting } from "./out.js"; import { playing as playLive } from "./live.js"; import { wires } from "./midi.js"; import { guide } from "./tour.js"; import { offline, settled } from "../js/offline.js"; import { noteCells } from "../js/perform.js"; import { knobTitle } from "./arrange.js"; import { knobOf } from "../js/song.js"; import { openFile } from "../js/files.js"; import { clipsOf, LANE_SECONDS } from "../js/song.js";
 import { Audio } from "../js/audio.js"; import { presets, CATEGORIES } from "../js/presets.js"; import { STYLES, AMOUNTS, generateInto, mutateInto, otherSlot, songInto, kept, partOf } from "../js/generate.js";
 import { raw, region, isPlain, keyOf, hits, parts, outline, slicesToSteps, MAX_SECONDS, SLICES, PITCH, STRETCH, FITS } from "../js/sample.js"; import { features, kindOf, pickKit, KINDS } from "../js/kit.js";
 const $ = (id) => document.getElementById(id), app = $("app"), CF = () => window.Cellframe;
@@ -12,8 +12,8 @@ const [{ engines, mod, ...fx }, bytes] = await Promise.all([fetch(url("../js/par
 const audio = new Audio(engines, bytes, mod, fx), samples = factory(), SOUNDS = presets(engines, mod), usesSample = (t) => t.engine === "sampler" || t.engine === "grain", engOf = (t) => engines.find((e) => e.id === t.engine);
 
 // ---------- project ----------
-let first = demo(engines, mod, fx), greeting = "Press Space to play.", canSave = true;
-try { const r = await restore(); if (r.project) { first = load(r.project, engines, fx); if (r.project.v < VERSION) await keepOld(r.project); greeting = "Your work is back. " + greeting; } for (const [id, s] of r.samples) samples.set(id, s); }
+let first = demo(engines, mod, fx), greeting = "Press Space to play. F3 shows you around.", canSave = true;
+try { const r = await restore(); if (r.project) { first = load(r.project, engines, fx); if (r.project.v < VERSION) await keepOld(r.project); greeting = "Your work is back. Press Space to play."; } for (const [id, s] of r.samples) samples.set(id, s); }
 catch (e) { console.warn(e); canSave = e.message !== "made by a newer version"; greeting = canSave ? "The saved project could not be read, so this is the demo." : "The saved project was made by a newer version. Changes here are not saved."; }
 const PAGE = 32, NONE = emptyPattern();                        // NONE stands for patterns that do not exist yet; never edited
 let cur = [8, 0], anchor = null, pat = 0, par = 0, fld = 1, lock = false, now = null, dirty = true, hitDirty = true, gesture = 0, saveT = 0, savedAt = null, clip = null;
@@ -536,6 +536,7 @@ function theme(i) { const [id, n] = THEMES[i]; document.body.dataset.cfTheme = i
 document.addEventListener("keydown", (e) => {
   if (e.key === "F1") { e.preventDefault(); return $("help").hidden ? CF().open($("help")) : CF().close($("help")); }
   if (e.key === "F2") { e.preventDefault(); return theme((theme.i + 1) % THEMES.length); }
+  if (e.key === "F3") { e.preventDefault(); if (!e.repeat) tour.start(); return; }
   if (!$("help").hidden) { if (e.key === "Escape") { e.preventDefault(); CF().close($("help")); } return; }
   const t = e.target, key = e.key.toLowerCase(), field = t.matches("input");
   if (field) { if (key === "enter") t.blur(); return; }
@@ -681,7 +682,8 @@ function frame() {
   }
   if (dirty) { dirty = false; if (rolling) drawRoll(); else if (browsing) drawBrowse(); else if (mixing) drawDesk(); else if (writing) drawGen(); else if (cutting) drawCut(); else if (arr.on) arr.draw(); else if (outing) exporter.draw(); else if (live.on) live.draw(); else if (mio.on) mio.draw(); else { drawSeq(); drawTrack(); drawMix(); drawStep(); drawProject(); } drawTop(); }
 }
+const tour = guide({ P, H, audio, live, say, sp, pad, room, whole, toggle, pat: () => pat, at: (c) => app.classList.contains(c), focus: () => $(["l-roll", "l-brow", "l-desk", "l-gen", "l-cut", "l-song", "l-out", "l-live", "l-midi"].find((i) => getComputedStyle($(i)).visibility === "visible") ?? "l-seq").focus({ preventScroll: true }) }); click("b-tour", () => { tour.start(); $("l-seq").focus({ preventScroll: true }); });
 bar();
 buildSeq(); buildRoll(); fit(); addEventListener("resize", fit); $("bpm").value = P.bpm;
 let look = 0; try { look = Math.max(0, THEMES.findIndex((t) => t[0] === localStorage.getItem("breaker.theme"))); } catch {}
-theme(look); say(greeting); frame(); window.breaker = { audio, H, samples, out: exporter, midi: mio };
+theme(look); say(greeting); frame(); window.breaker = { audio, H, samples, out: exporter, midi: mio, tour }; settled(); offline({ update: () => say("A new version is ready. It opens after you close every page of this one. Your work is saved.") }); if (new URLSearchParams(location.search).has("tour")) { history.replaceState(null, "", location.pathname); tour.start(); }

@@ -1,0 +1,17 @@
+{
+  "id": "./play/",
+  "name": "SYSTEM BREAKER",
+  "short_name": "Breaker",
+  "description": "A music studio in text mode: 16 tracks, 17 engines, a generator, a song timeline and export.",
+  "start_url": "./play/",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#10222E",
+  "theme_color": "#DDE8E6",
+  "categories": ["music"],
+  "icons": [
+    { "src": "icons/192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/mask.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
